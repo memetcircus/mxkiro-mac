@@ -161,15 +161,19 @@ wsServer.onMessage((msg) => {
 // --- Wire Kiro → Bridge → Plugin ---
 
 // --- Context Usage Reader (Always-On, File-Based State Detection) ---
-// Reads real context window usage from Kiro IDE workspace session files.
+// Reads real context window usage + media count from Kiro's session logs.
 // Also detects working/idle state by monitoring file mtime changes.
-// Path: ~/Library/Application Support/Kiro/User/globalStorage/kiro.kiroagent/workspace-sessions/<base64-workspace>/
-
-const KIRO_SESSIONS_BASE = join(
-  homedir(),
-  'Library', 'Application Support', 'Kiro', 'User', 'globalStorage',
-  'kiro.kiroagent', 'workspace-sessions'
-);
+//
+// Kiro writes one directory per workspace under ~/.kiro/sessions/<workspaceId>/,
+// and inside it one folder per chat session (sess_*/) containing:
+//   - messages.jsonl : append-only JSONL, one event per line
+//   - session.json   : metadata (title, workspacePaths, ...)
+//
+// In messages.jsonl we care about two event kinds (under `payload`):
+//   - { type: 'session_metadata', key: 'contextUsage',
+//       value: { usagePercentage: <0-100> } }  ← real context window fill
+//   - { type: 'user', images: [ { data: '<base64>' }, ... ] }  ← attachments
+const KIRO_SESSIONS_BASE = join(homedir(), '.kiro', 'sessions');
 
 interface SessionFileResult {
   usage: number;
@@ -179,88 +183,88 @@ interface SessionFileResult {
   filePath: string;
 }
 
-// Recursively count inline media nodes ({ type: 'imageUrl' } or { type: 'image' })
-// anywhere in the session history tree, regardless of nesting depth or format.
-function countMediaNodes(node: unknown): number {
-  if (Array.isArray(node)) {
-    let sum = 0;
-    for (const child of node) sum += countMediaNodes(child);
-    return sum;
-  }
-  if (node && typeof node === 'object') {
-    let sum = 0;
-    const type = (node as { type?: unknown }).type;
-    if (type === 'imageUrl' || type === 'image') sum += 1;
-    for (const value of Object.values(node as Record<string, unknown>)) {
-      sum += countMediaNodes(value);
+// Parse a messages.jsonl file: return the LAST context usage percentage and the
+// total number of user-attached images across the whole conversation.
+function parseSessionJsonl(raw: string): { usage: number; mediaCount: number } {
+  let usage = 0;
+  let mediaCount = 0;
+
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let event: any;
+    try {
+      event = JSON.parse(trimmed);
+    } catch {
+      continue; // skip malformed / partially-written lines
     }
-    return sum;
+    const payload = event?.payload;
+    if (!payload || typeof payload !== 'object') continue;
+
+    if (payload.key === 'contextUsage') {
+      const pct = payload.value?.usagePercentage;
+      if (typeof pct === 'number') usage = pct; // keep the latest
+    }
+
+    if (payload.type === 'user' && Array.isArray(payload.images)) {
+      mediaCount += payload.images.length;
+    }
   }
-  return 0;
+
+  return { usage, mediaCount };
 }
 
 async function readLatestSessionFile(): Promise<SessionFileResult> {
   try {
     if (!existsSync(KIRO_SESSIONS_BASE)) return { usage: 0, mtime: 0, totalSize: 0, parsedMediaCount: 0, filePath: '' };
 
+    const fsMod = await import('node:fs');
     const workspaceDirs = await readdir(KIRO_SESSIONS_BASE);
 
     let latestMtime = 0;
     let latestFilePath = '';
     let latestSize = 0;
 
-    // Find the single most recently modified session file across ALL workspaces
+    // Find the single most recently modified messages.jsonl across all
+    // workspaces and their sessions. (The 'cli' dir holds kiro-cli sessions,
+    // which are separate from IDE chats — skip it.)
     for (const wsDir of workspaceDirs) {
+      if (wsDir === 'cli' || wsDir.startsWith('.')) continue;
       const wsPath = join(KIRO_SESSIONS_BASE, wsDir);
-      let files: string[];
+
+      let sessionDirs: string[];
       try {
-        files = await readdir(wsPath);
+        sessionDirs = await readdir(wsPath);
       } catch {
         continue;
       }
 
-      for (const file of files) {
-        // Skip non-session files: the index (sessions.json), macOS metadata /
-        // Kiro migration artifacts (._migration-*.json, ._*), and non-json.
-        if (file === 'sessions.json' || !file.endsWith('.json')) continue;
-        if (file.startsWith('._') || file.includes('migration')) continue;
-        const filePath = join(wsPath, file);
-
+      for (const sessDir of sessionDirs) {
+        if (sessDir.startsWith('.')) continue;
+        const messagesPath = join(wsPath, sessDir, 'messages.jsonl');
         try {
-          const stat = await import('node:fs').then(fs => fs.statSync(filePath));
+          const stat = fsMod.statSync(messagesPath);
           if (stat.mtimeMs > latestMtime) {
             latestMtime = stat.mtimeMs;
-            latestFilePath = filePath;
+            latestFilePath = messagesPath;
             latestSize = stat.size;
           }
         } catch {
-          // Skip unreadable files
+          // No messages.jsonl in this session dir — skip
         }
       }
     }
 
     if (!latestFilePath) return { usage: 0, mtime: 0, totalSize: 0, parsedMediaCount: 0, filePath: '' };
 
-    // Only read if mtime actually changed (avoid redundant reads)
+    // Only re-read if the file actually changed (avoid redundant parsing).
     if (latestMtime <= lastSessionMtime) {
       return { usage: contextUsagePercent, mtime: latestMtime, totalSize: latestSize, parsedMediaCount: mediaCount, filePath: latestFilePath };
     }
 
-    // Read the single most recent file
     try {
       const raw = await readFile(latestFilePath, 'utf-8');
-      const data = JSON.parse(raw);
-      const usage = typeof data.contextUsagePercentage === 'number'
-        ? data.contextUsagePercentage
-        : 0;
-
-      // Count inline media segments. Kiro's session format has changed over
-      // versions: older sessions store attachments as { type: 'imageUrl' } under
-      // history[].message.content[], newer ones as { type: 'image' } nested deep
-      // inside history[].editorState.content (a rich-text doc). Walk the whole
-      // history tree and count either type so both formats work.
-      const parsedMediaCount = countMediaNodes(data.history);
-
+      const { usage, mediaCount: parsedMediaCount } = parseSessionJsonl(raw);
       return { usage, mtime: latestMtime, totalSize: latestSize, parsedMediaCount, filePath: latestFilePath };
     } catch {
       return { usage: contextUsagePercent, mtime: latestMtime, totalSize: latestSize, parsedMediaCount: mediaCount, filePath: latestFilePath };
