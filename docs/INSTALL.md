@@ -2,9 +2,9 @@
 
 ## Step 1 — Install the Plugin
 
-Download the `.lplug4` file from [Logi Marketplace](https://marketplace.logi.com) and double-click to install.
+Download `Kirocan-for-Mac.lplug4` from [Releases](https://github.com/memetcircus/mxkiro-mac/releases) (or the [Logi Marketplace](https://marketplace.logi.com)) and double-click to install.
 
-The plugin includes an embedded Bridge service that starts automatically — no terminal commands needed.
+The plugin includes an embedded Bridge service that starts automatically — no terminal, no Node.js, no .NET SDK needed.
 
 ## Step 2 — Grant macOS Permissions
 
@@ -18,7 +18,7 @@ On first button press, macOS will ask "node wants access" → **Click "Allow"**.
 
 ## Step 3 — Assign Buttons
 
-Open Logi Options+ → your MX Creative Console → Actions tab → drag buttons from the "Kirocan" category.
+Open Logi Options+ → your MX Creative Console → Actions tab → drag buttons from the **Kirocan for Mac** category.
 
 **Done.** Bridge runs automatically whenever the plugin is loaded.
 

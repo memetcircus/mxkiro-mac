@@ -20,6 +20,9 @@
 |---------|--------|-------|
 | 1.0 | Rejected | PluginApi.dll bundled + "MX" in name |
 | 1.1 | Submitted | Fixed both issues, rebranded to Kirocan |
+| 1.3 | Submitted | Zero setup, embedded Bridge binary, iPhone video |
+| 1.4 | Submitted | Rebranded to "Kirocan for Mac" (Windows plugin ships separately) |
+| 1.5 | Current | Fixed Cmd+L attaching the active editor file to every chat send/paste |
 
 ## Deploy Steps
 
@@ -76,13 +79,13 @@ ls -lh KiroMxConsolePlugin/bin/Release/bin/mxkiro-bridge
 
 ```bash
 export PATH="$HOME/.dotnet/tools:$PATH"
-logiplugintool pack KiroMxConsolePlugin/bin/Release/ ~/Desktop/Kirocan.lplug4
+logiplugintool pack KiroMxConsolePlugin/bin/Release/ ~/Desktop/Kirocan-for-Mac.lplug4
 ```
 
 ### 7. Verify package
 
 ```bash
-logiplugintool verify ~/Desktop/Kirocan.lplug4
+logiplugintool verify ~/Desktop/Kirocan-for-Mac.lplug4
 ```
 Should output "OK" twice.
 
@@ -90,7 +93,7 @@ Should output "OK" twice.
 
 1. Go to: https://marketplace.logitech.com/contribute
 2. Login
-3. Drag `~/Desktop/Kirocan.lplug4` into upload area
+3. Drag `~/Desktop/Kirocan-for-Mac.lplug4` into upload area
 4. Fill teaser (120 chars), description (markdown), release notes (1000 chars)
 5. Agree to terms → Submit
 
@@ -111,7 +114,7 @@ Should output "OK" twice.
 ## Quick One-Liner
 
 ```bash
-cd ~/Projects/mxkiro && ~/.bun/bin/bun build --compile packages/bridge/src/index.ts --outfile KiroMxConsolePlugin/bin/mxkiro-bridge && dotnet build KiroMxConsolePlugin/src/KiroMxConsolePlugin.csproj -c Release && export PATH="$HOME/.dotnet/tools:$PATH" && logiplugintool pack KiroMxConsolePlugin/bin/Release/ ~/Desktop/Kirocan.lplug4 && logiplugintool verify ~/Desktop/Kirocan.lplug4
+cd ~/Projects/mxkiro && ~/.bun/bin/bun build --compile packages/bridge/src/index.ts --outfile KiroMxConsolePlugin/bin/mxkiro-bridge && dotnet build KiroMxConsolePlugin/src/KiroMxConsolePlugin.csproj -c Release && export PATH="$HOME/.dotnet/tools:$PATH" && logiplugintool pack KiroMxConsolePlugin/bin/Release/ ~/Desktop/Kirocan-for-Mac.lplug4 && logiplugintool verify ~/Desktop/Kirocan-for-Mac.lplug4
 ```
 
 ## Checklist Before Submit

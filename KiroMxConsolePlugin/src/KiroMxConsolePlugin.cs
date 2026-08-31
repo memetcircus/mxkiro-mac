@@ -11,7 +11,6 @@ namespace Loupedeck.KiroMxConsolePlugin
     {
         private static readonly HttpClient Http = new HttpClient();
         private Timer _statePoller;
-        private String _currentHealthLevel = "normal";
         private Process _bridgeProcess;
 
         public override Boolean UsesApplicationApiOnly => true;

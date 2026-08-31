@@ -8,7 +8,7 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUN="$HOME/.bun/bin/bun"
 PLUGIN_DIR="$PROJECT_DIR/KiroMxConsolePlugin"
 BRIDGE_DIR="$PROJECT_DIR/packages/bridge"
-OUTPUT="$HOME/Desktop/Kirocan.lplug4"
+OUTPUT="$HOME/Desktop/Kirocan-for-Mac.lplug4"
 
 echo ""
 echo "╔══════════════════════════════════════╗"

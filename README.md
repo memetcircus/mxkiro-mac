@@ -1,10 +1,12 @@
-# MX Kiro — Physical AI Coding Companion
+# Kirocan for Mac — Physical AI Coding Companion
 
 <p align="center">
   <img src="assets/demo.gif" alt="Ghost Animation on MX Creative Console" width="480">
 </p>
 
-A physical AI coding companion that connects **Logitech MX Creative Console** to **Kiro IDE**. Press LCD buttons to send prompts, navigate sessions with the dial, see Kiro's status via ghost animations, and capture screenshots directly into chat.
+A physical AI coding companion that connects **Logitech MX Creative Console** to **Kiro IDE** on macOS. Press LCD buttons to send prompts, navigate sessions with the dial, see Kiro's status via ghost animations, and capture screenshots directly into chat. (pronounced "kee-ro-jan")
+
+> Looking for the Windows version? See [memetcircus/kirocan](https://github.com/memetcircus/kirocan).
 
 ![Architecture](https://img.shields.io/badge/Architecture-C%23_%2B_Node.js_%2B_AppleScript-purple)
 ![Platform](https://img.shields.io/badge/Platform-macOS-blue)
@@ -44,13 +46,17 @@ MX Creative Console → C# Plugin (Logi SDK) → HTTP → Bridge Service (Node.j
 
 ## Installation
 
-**Step 1 — Install Plugin**
+### Install from .lplug4 (recommended)
 
-Download and open the `.lplug4` file from [Logi Marketplace](https://marketplace.logi.com). The plugin installs automatically including the Bridge service.
+The easiest way — no terminal, no Node.js, no .NET SDK. Everything (including the Bridge service) is bundled in the plugin.
+
+**Step 1 — Install the plugin**
+
+Download `Kirocan-for-Mac.lplug4` from [Releases](https://github.com/memetcircus/mxkiro-mac/releases) (or the [Logi Marketplace](https://marketplace.logi.com)) and double-click to install. The Bridge starts automatically whenever the plugin loads.
 
 **Step 2 — Allow macOS permissions**
 
-On first button press, macOS will ask for permissions for `node`. **Click "Allow"** — this enables keyboard simulation and screenshot capture.
+On first button press, macOS asks for permissions for `node`. **Click "Allow"** — this enables keyboard simulation and screenshot capture.
 
 <p align="center">
   <img src="assets/node_permission.png" alt="Allow node to control System Events" width="400">
@@ -58,49 +64,44 @@ On first button press, macOS will ask for permissions for `node`. **Click "Allow
 
 **Step 3 — Assign buttons**
 
-Open Logi Options+ → your MX Creative Console → Actions tab → drag actions from the "Kirocan" category onto your buttons.
+Open Logi Options+ → your MX Creative Console → Actions tab → drag actions from the **Kirocan for Mac** category onto your buttons.
 
-**Done!** Press any button and Kiro responds. The Bridge starts automatically with the plugin — no terminal, no setup scripts.
+**Done.** Press any button and Kiro responds — no setup scripts.
 
-## Requirements
+> Optional: iPhone Record needs `ffmpeg` (`brew install ffmpeg`) and a one-time iPhone Shortcut. See [iPhone Record Setup](#iphone-record-setup-optional).
 
-- macOS (AppleScript-based, macOS only)
-- [Kiro IDE](https://kiro.dev) installed
+### Prerequisites (.lplug4 install)
+
+- macOS
+- [Kiro IDE](https://kiro.dev)
 - [Logitech MX Creative Console](https://www.logitech.com/products/keyboards/mx-creative-console.html)
-- [Logi Options+](https://www.logitech.com/software/logi-options-plus.html) installed
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) (`dotnet`)
-- [Node.js](https://nodejs.org) (v20+)
-- [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`) — for iPhone video frame extraction
-- [kiro-cli](https://kiro.dev/cli/) installed and authenticated
-- macOS Accessibility permission for Terminal
+- [Logi Options+](https://www.logitech.com/software/logi-options-plus.html)
 
-## Quick Start
+### Install from source (for development)
+
+Only needed if you want to build the plugin yourself or hack on the code.
+
+**Prerequisites:** macOS, the hardware/software above, plus [.NET 10 SDK](https://dotnet.microsoft.com/download), [Node.js 20+](https://nodejs.org), [Bun](https://bun.sh) (to compile the Bridge binary), and [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`).
 
 ```bash
 # 1. Clone
-git clone https://github.com/memetcircus/mxkiro.git
-cd mxkiro
+git clone https://github.com/memetcircus/mxkiro-mac.git
+cd mxkiro-mac
 
 # 2. Install dependencies
 npm install
 
-# 3. Build shared package
-npm run build --workspace=packages/shared
-
-# 4. Build C# plugin
-cd KiroMxConsolePlugin && dotnet build src/KiroMxConsolePlugin.csproj
-
-# 4. Generate sprite animations
+# 3. Generate sprite animations
 npx tsx scripts/generate-sprites.ts
 
-# 5. Install Bridge as auto-start service
-./scripts/install-bridge-service.sh
+# 4. Compile the Bridge binary + build the plugin
+./scripts/build-release.sh
 
-# 6. Restart Logi Plugin Service to load the plugin
+# 5. Restart Logi Plugin Service to load the plugin
 pkill -f LogiPluginService; sleep 4; open -a logioptionsplus
 ```
 
-After setup, assign actions in Logi Options+ under **KiroMxConsole Actions**.
+The build creates a `.link` file so Logi Plugin Service loads from the build output, and embeds the compiled Bridge binary — no LaunchAgent or terminal process needed. Then assign actions in Logi Options+ under the **Kirocan for Mac** category.
 
 ## LCD Button Layout (Recommended)
 
@@ -152,36 +153,34 @@ Kiro auto-summarizes at 80%, so the fire animation warns you **before** context 
 
 ## Development
 
+The plugin embeds a compiled Bridge binary and auto-spawns it on load, so there's no separate service to manage. For iterating on Bridge code, run it directly from source instead.
+
 ```bash
 # Build C# plugin (auto-reloads in Logi Options+)
 cd KiroMxConsolePlugin && dotnet build src/KiroMxConsolePlugin.csproj
 
-# Start Bridge manually (instead of LaunchAgent)
+# Run Bridge from source (hot iteration, instead of the embedded binary)
 cd packages/bridge && npx tsx src/index.ts
 
 # Regenerate sprites after changing ghost icons
 npx tsx scripts/generate-sprites.ts
 
+# Recompile the embedded Bridge binary + rebuild the release plugin
+./scripts/build-release.sh
+
 # Plugin restart
 pkill -f LogiPluginService; sleep 4; open -a logioptionsplus
 
-# Bridge restart (LaunchAgent)
-launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.mxkiro.bridge.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mxkiro.bridge.plist
-
 # Check Bridge health
 curl -s http://localhost:9848/health | python3 -m json.tool
-
-# Bridge logs
-tail -f /tmp/mxkiro-bridge.log
 ```
 
 ## Troubleshooting
 
 | Issue | Solution |
 |-------|----------|
-| "node" in macOS Privacy settings | This is the MX Kiro Bridge service. It needs Accessibility and Screen Recording permissions to send keystrokes and capture screenshots. |
-| Bridge not responding | Check: `curl -s http://localhost:9848/health`. If offline: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mxkiro.bridge.plist` |
+| "node" in macOS Privacy settings | This is the Kirocan Bridge service. It needs Accessibility and Screen Recording permissions to send keystrokes and capture screenshots. |
+| Bridge not responding | Check: `curl -s http://localhost:9848/health`. If offline, restart Logi (the plugin auto-spawns the Bridge on load): `pkill -f LogiPluginService; sleep 4; open -a logioptionsplus` |
 | Plugin not loading | Restart Logi: `pkill -f LogiPluginService; sleep 4; open -a logioptionsplus` |
 | Non-ASCII characters garbled | Known Kiro/Electron clipboard bug when copying FROM Kiro chat. Non-English characters (ö, ü, ñ, é, etc.) get corrupted. Works fine when copying from other apps (browser, Notes, VS Code). |
 
@@ -223,7 +222,7 @@ See `docs/iphone-shortcut-setup.md` for detailed instructions.
 ## Project Structure
 
 ```
-mxkiro/
+mxkiro-mac/
 ├── KiroMxConsolePlugin/     # C# Logi Plugin (LCD animations, buttons, dial)
 │   └── src/
 │       ├── Actions/         # Button commands, dial adjustments

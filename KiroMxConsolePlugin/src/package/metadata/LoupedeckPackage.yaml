@@ -9,7 +9,7 @@ type: plugin4
 name: KiroMxConsole
 
 # Plugin name that is shown to the user.
-displayName: Kirocan
+displayName: Kirocan for Mac
 
 # Short description of the plugin.
 description: Physical AI coding companion for Kiro IDE — send prompts, screenshots, and screen recordings with animated status display. (pronounced "kee-ro-jan")
@@ -18,7 +18,7 @@ description: Physical AI coding companion for Kiro IDE — send prompts, screens
 pluginFileName: KiroMxConsolePlugin.dll
 
 # Plugin version.
-version: 1.3
+version: 1.5
 
 # Author of the plugin. The author can be a company or an individual developer.
 author: akif
@@ -31,9 +31,7 @@ copyright: Copyright © 2026 akif. All rights reserved.
 # PLUGIN PROPERTIES
 # ==================================================================================================
 
-# Location of plugin files on Windows (relative to the plugin base directory).
-# This parameter is required to support Windows.
-#pluginFolderWin: bin
+# macOS only — Windows not supported
 
 # Location of plugin files on macOS (relative to the plugin base directory).
 # This parameter is required to support Mac.
