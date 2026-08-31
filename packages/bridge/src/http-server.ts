@@ -9,6 +9,7 @@ export class HttpServer {
   private port: number;
   private currentState: string = 'idle';
   private messageCount: number = 0;
+  private contextUsagePercent: number = 0;
   private healthLevel: string = 'normal';
   private stateChangeHandler: StateChangeHandler | null = null;
   private promptHandler: PromptHandler | null = null;
@@ -110,9 +111,15 @@ export class HttpServer {
 
   private lastWorkingTime: number = 0;
 
-  setHealth(messageCount: number, healthLevel: string): void {
-    this.messageCount = messageCount;
+  // First arg is the real context-window usage percentage (0-100), not a
+  // message count. Kept the historical param position but stored correctly.
+  setHealth(contextUsagePercent: number, healthLevel: string): void {
+    this.contextUsagePercent = contextUsagePercent;
     this.healthLevel = healthLevel;
+  }
+
+  setMessageCount(count: number): void {
+    this.messageCount = count;
   }
 
   onPrompt(handler: PromptHandler): void {
@@ -139,7 +146,7 @@ export class HttpServer {
           state: this.currentState,
           messageCount: this.messageCount,
           healthLevel: this.healthLevel,
-          contextUsagePercent: this.messageCount,
+          contextUsagePercent: this.contextUsagePercent,
           mediaCount: this.mediaCount,
           mediaLimit: this.mediaLimit,
           mediaRemaining: Math.max(0, this.mediaLimit - this.mediaCount),

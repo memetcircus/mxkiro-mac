@@ -179,6 +179,26 @@ interface SessionFileResult {
   filePath: string;
 }
 
+// Recursively count inline media nodes ({ type: 'imageUrl' } or { type: 'image' })
+// anywhere in the session history tree, regardless of nesting depth or format.
+function countMediaNodes(node: unknown): number {
+  if (Array.isArray(node)) {
+    let sum = 0;
+    for (const child of node) sum += countMediaNodes(child);
+    return sum;
+  }
+  if (node && typeof node === 'object') {
+    let sum = 0;
+    const type = (node as { type?: unknown }).type;
+    if (type === 'imageUrl' || type === 'image') sum += 1;
+    for (const value of Object.values(node as Record<string, unknown>)) {
+      sum += countMediaNodes(value);
+    }
+    return sum;
+  }
+  return 0;
+}
+
 async function readLatestSessionFile(): Promise<SessionFileResult> {
   try {
     if (!existsSync(KIRO_SESSIONS_BASE)) return { usage: 0, mtime: 0, totalSize: 0, parsedMediaCount: 0, filePath: '' };
@@ -200,7 +220,10 @@ async function readLatestSessionFile(): Promise<SessionFileResult> {
       }
 
       for (const file of files) {
+        // Skip non-session files: the index (sessions.json), macOS metadata /
+        // Kiro migration artifacts (._migration-*.json, ._*), and non-json.
         if (file === 'sessions.json' || !file.endsWith('.json')) continue;
+        if (file.startsWith('._') || file.includes('migration')) continue;
         const filePath = join(wsPath, file);
 
         try {
@@ -231,19 +254,12 @@ async function readLatestSessionFile(): Promise<SessionFileResult> {
         ? data.contextUsagePercentage
         : 0;
 
-      // Count media segments: history[].message.content[] with type === 'imageUrl'
-      let parsedMediaCount = 0;
-      if (Array.isArray(data.history)) {
-        for (const entry of data.history) {
-          if (entry?.message?.content && Array.isArray(entry.message.content)) {
-            for (const part of entry.message.content) {
-              if (part?.type === 'imageUrl') {
-                parsedMediaCount++;
-              }
-            }
-          }
-        }
-      }
+      // Count inline media segments. Kiro's session format has changed over
+      // versions: older sessions store attachments as { type: 'imageUrl' } under
+      // history[].message.content[], newer ones as { type: 'image' } nested deep
+      // inside history[].editorState.content (a rich-text doc). Walk the whole
+      // history tree and count either type so both formats work.
+      const parsedMediaCount = countMediaNodes(data.history);
 
       return { usage, mtime: latestMtime, totalSize: latestSize, parsedMediaCount, filePath: latestFilePath };
     } catch {
@@ -261,13 +277,17 @@ let lastPolledUsage = 0;
 
 function startAlwaysOnPoller() {
   setInterval(async () => {
-    const { usage, mtime, totalSize } = await readLatestSessionFile();
+    const { usage, mtime, totalSize, parsedMediaCount } = await readLatestSessionFile();
 
     // Always update mtime tracking
     if (mtime > lastSessionMtime) {
       lastSessionMtime = mtime;
       lastSessionSize = totalSize;
     }
+
+    // Update media count independently of usage — adding a screenshot bumps the
+    // media count even when the context percentage barely moves.
+    updateMediaCount(parsedMediaCount);
 
     // Update health when state is WORKING and usage changed
     // Allow both increases AND decreases (workspace switch, compaction)
@@ -279,6 +299,18 @@ function startAlwaysOnPoller() {
       console.log(`📊 Context: ${usage.toFixed(1)}% (${level})`);
     }
   }, FILE_POLL_INTERVAL_MS);
+}
+
+// Push the parsed media count into shared state + the /health endpoint.
+// The cached-mtime short-circuit in readLatestSessionFile returns the current
+// mediaCount unchanged, so this is a no-op when nothing changed.
+function updateMediaCount(parsed: number): void {
+  if (parsed === mediaCount) return;
+  mediaCount = parsed;
+  const level = getHealthLevel();
+  httpServer.setHealth(Math.round(contextUsagePercent), level);
+  httpServer.setMediaState(mediaCount, MEDIA_LIMIT, isMediaBlocked());
+  console.log(`🖼️  Media segments: ${mediaCount}/${MEDIA_LIMIT} (${level})`);
 }
 
 httpServer.onStateChange((state) => {
@@ -298,9 +330,11 @@ httpServer.onStateChange((state) => {
   // Hook-based working: instant response (faster than file-based 3s poll)
   if (state === KiroState.WORKING && previousState !== KiroState.WORKING) {
     messageCount++;
+    httpServer.setMessageCount(messageCount);
     lastMtimeChangeAt = Date.now();
     // Immediately read context usage for correct health level
-    void readLatestSessionFile().then(({ usage, mtime, totalSize }) => {
+    void readLatestSessionFile().then(({ usage, mtime, totalSize, parsedMediaCount }) => {
+      updateMediaCount(parsedMediaCount);
       if (usage > 0) {
         contextUsagePercent = usage;
         lastPolledUsage = usage;
@@ -360,6 +394,7 @@ function shortenPrompt(text: string): string {
 
 httpServer.onSessionReset(() => {
   messageCount = 0;
+  mediaCount = 0;
   contextUsagePercent = 0;
   lastPolledUsage = 0;
   bridgeState = KiroState.IDLE;
@@ -368,11 +403,14 @@ httpServer.onSessionReset(() => {
   lastSessionSize = 0;
   lastMtimeChangeAt = 0;
   httpServer.setHealth(0, 'normal');
+  httpServer.setMessageCount(0);
+  httpServer.setMediaState(0, MEDIA_LIMIT, false);
   console.log('📊 Session reset — context usage cleared');
 });
 
 httpServer.onNewSession(() => {
   messageCount = 0;
+  mediaCount = 0;
   contextUsagePercent = 0;
   lastPolledUsage = 0;
   bridgeState = KiroState.IDLE;
@@ -381,6 +419,8 @@ httpServer.onNewSession(() => {
   lastSessionSize = 0;
   lastMtimeChangeAt = 0;
   httpServer.setHealth(0, 'normal');
+  httpServer.setMessageCount(0);
+  httpServer.setMediaState(0, MEDIA_LIMIT, false);
   // Open new session in Kiro IDE: Cmd+L to focus chat, then Cmd+T for new session
   void (async () => {
     try {
@@ -533,7 +573,8 @@ if (acpClient.isConnected()) {
 }
 
 // Read initial context usage on startup
-const { usage: initialUsage, mtime: initialMtime, totalSize: initialSize } = await readLatestSessionFile();
+const { usage: initialUsage, mtime: initialMtime, totalSize: initialSize, parsedMediaCount: initialMedia } = await readLatestSessionFile();
+updateMediaCount(initialMedia);
 if (initialUsage > 0) {
   contextUsagePercent = initialUsage;
   lastPolledUsage = initialUsage; // Set baseline so we don't false-trigger on startup
