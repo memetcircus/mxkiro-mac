@@ -36,12 +36,13 @@ export class ShortcutExecutor {
       .replace(/"/g, '\\"')
       .replace(/\n/g, '\\n');
 
+    // Do NOT press Cmd+L: recent Kiro versions attach the active editor file to
+    // the message as context on focusContinueInput (unwanted). Activating Kiro
+    // restores focus to the chat input, so we paste + send directly there.
     const script = `
 tell application "Kiro" to activate
 delay 0.3
 tell application "System Events"
-  keystroke "l" using {command down}
-  delay 0.5
   set the clipboard to "${escaped}"
   keystroke "v" using {command down}
   delay 0.2
@@ -77,19 +78,18 @@ end tell
       .replace(/"/g, '\\"')
       .replace(/\n/g, '\\n');
 
-    // 1. Activate Kiro
-    // 2. Focus chat input (Cmd+L)
-    // 3. Move cursor to end (Cmd+End)
-    // 4. Add a space + paste snippet text
-    // 5. Do NOT press Enter — user will send manually
+    // Snippet buttons are meant to APPEND to a prompt the user is already
+    // typing, so the chat input is already focused. We must NOT press Cmd+L:
+    // in recent Kiro versions kiroAgent.focusContinueInput attaches the active
+    // editor file to the message as context (unwanted). So we just paste into
+    // whatever field currently has focus (the chat input).
+    // 1. Activate Kiro (bring to front if backgrounded)
+    // 2. Paste snippet text at the current cursor position
+    // 3. Do NOT press Enter — user will send manually
     const script = `
 tell application "Kiro" to activate
 delay 0.2
 tell application "System Events"
-  keystroke "l" using {command down}
-  delay 0.3
-  key code 119 using {command down}
-  delay 0.1
   set the clipboard to " ${escaped}"
   keystroke "v" using {command down}
 end tell
@@ -473,7 +473,9 @@ delay(0.5);
 kiro.activate();
 delay(0.3);
 var se = Application('System Events');
-se.keystroke('l', {using: 'command down'});
+// Do NOT press Cmd+L: recent Kiro versions attach the active editor file to
+// the message as context on focusContinueInput (unwanted). Activating Kiro
+// restores focus to the chat input, so we paste the frames directly there.
 delay(0.5);
 
 var files = [${frames.map(f => `"${f}"`).join(', ')}];
@@ -625,8 +627,9 @@ var kiro = Application('Kiro');
 kiro.activate();
 delay(0.3);
 var se = Application('System Events');
-se.keystroke('l', {using: 'command down'});
-delay(0.3);
+// Do NOT press Cmd+L: recent Kiro versions attach the active editor file to
+// the message as context on focusContinueInput (unwanted). Activating Kiro
+// restores focus to the chat input, so we paste the file directly there.
 se.keystroke('v', {using: 'command down'});
 'done';
     `.trim();
@@ -752,7 +755,9 @@ var kiro = Application('Kiro');
 kiro.activate();
 delay(0.5);
 var se = Application('System Events');
-se.keystroke('l', {using: 'command down'});
+// Do NOT press Cmd+L: recent Kiro versions attach the active editor file to
+// the message as context on focusContinueInput (unwanted). Activating Kiro
+// restores focus to the chat input, so we paste the frames directly there.
 delay(0.5);
 var files = [${frames.map(f => `"${f}"`).join(', ')}];
 var pasteboard = $.NSPasteboard.generalPasteboard;
