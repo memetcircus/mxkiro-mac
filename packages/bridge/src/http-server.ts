@@ -11,6 +11,10 @@ export class HttpServer {
   private messageCount: number = 0;
   private contextUsagePercent: number = 0;
   private healthLevel: string = 'normal';
+  // Session id of the last workspace that submitted a prompt (from the hook's
+  // stdin `session_id`). Lets the health reader target the exact active
+  // session instead of guessing by file mtime.
+  private activeSessionId: string = '';
   private stateChangeHandler: StateChangeHandler | null = null;
   private promptHandler: PromptHandler | null = null;
   private sessionNavigateHandler: NavigateHandler | null = null;
@@ -122,6 +126,10 @@ export class HttpServer {
     this.messageCount = count;
   }
 
+  getActiveSessionId(): string {
+    return this.activeSessionId;
+  }
+
   onPrompt(handler: PromptHandler): void {
     this.promptHandler = handler;
   }
@@ -163,9 +171,14 @@ export class HttpServer {
         const state = this.mapState(stateValue);
 
         if (state) {
+          // Capture the session id the hook passed (?session=sess_...), so the
+          // health reader can target the exact session that is working.
+          const session = url.searchParams.get('session');
+          if (session) this.activeSessionId = session;
+
           // Log the source for debugging
           const caller = req.headers['user-agent'] || 'unknown';
-          console.log(`🔔 /state/${stateValue} called (agent: ${caller})`);
+          console.log(`🔔 /state/${stateValue} called${session ? ` (session: ${session})` : ''} (agent: ${caller})`);
           this.stateChangeHandler?.(state);
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true, state: this.currentState }));

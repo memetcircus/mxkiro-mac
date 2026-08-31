@@ -225,13 +225,31 @@ async function readLatestSessionFile(): Promise<SessionFileResult> {
     let latestFilePath = '';
     let latestSize = 0;
 
-    // Find the single most recently modified messages.jsonl across all
-    // workspaces and their sessions. (The 'cli' dir holds kiro-cli sessions,
-    // which are separate from IDE chats — skip it.)
+    // Prefer the exact session the hook reported (the workspace where the user
+    // last submitted a prompt). This avoids the "newest mtime" guess picking the
+    // wrong workspace when several are active at once.
+    const activeSessionId = httpServer.getActiveSessionId();
+
     for (const wsDir of workspaceDirs) {
       if (wsDir === 'cli' || wsDir.startsWith('.')) continue;
       const wsPath = join(KIRO_SESSIONS_BASE, wsDir);
 
+      // Fast path: if we know the active session id, look for exactly that dir.
+      if (activeSessionId) {
+        const messagesPath = join(wsPath, activeSessionId, 'messages.jsonl');
+        try {
+          const stat = fsMod.statSync(messagesPath);
+          latestMtime = stat.mtimeMs;
+          latestFilePath = messagesPath;
+          latestSize = stat.size;
+          break;
+        } catch {
+          // Not in this workspace — keep scanning workspaces
+          continue;
+        }
+      }
+
+      // Fallback: most recently modified messages.jsonl across all sessions.
       let sessionDirs: string[];
       try {
         sessionDirs = await readdir(wsPath);
