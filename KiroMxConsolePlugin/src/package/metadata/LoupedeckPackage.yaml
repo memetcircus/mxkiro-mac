@@ -21,10 +21,10 @@ pluginFileName: KiroMxConsolePlugin.dll
 version: 1.6
 
 # Author of the plugin. The author can be a company or an individual developer.
-author: akif
+author: Mehmet Akif Acar
 
 # Copyright information.
-copyright: Copyright © 2026 akif. All rights reserved.
+copyright: Copyright © 2026 Mehmet Akif Acar. All rights reserved.
 
 
 # ==================================================================================================
