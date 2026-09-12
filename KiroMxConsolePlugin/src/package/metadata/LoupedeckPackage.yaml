@@ -59,10 +59,10 @@ minimumLoupedeckVersion: 6.0
 
 # Name of the license that the plugin is licensed under. Select the one that you prefer.
 # NOTE: GPL license is not compatible with Loupedeck Marketplace.
-license: MIT
+license: Apache-2.0
 
 # URL of the plugin license.
-licenseUrl: https://opensource.org/licenses/MIT
+licenseUrl: https://www.apache.org/licenses/LICENSE-2.0
 
 # URL of the support page where the users can send improvement suggestions and report bugs.
 supportPageUrl: https://github.com/memetcircus/Kirocan/blob/main/.kiro/docs/kirocan-for-mac.md
