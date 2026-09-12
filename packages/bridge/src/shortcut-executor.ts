@@ -473,9 +473,11 @@ delay(0.5);
 kiro.activate();
 delay(0.3);
 var se = Application('System Events');
-// Do NOT press Cmd+L: recent Kiro versions attach the active editor file to
-// the message as context on focusContinueInput (unwanted). Activating Kiro
-// restores focus to the chat input, so we paste the frames directly there.
+// Focus the chat input before pasting. If focus was on an editor or the side
+// file-viewer tab, activating Kiro alone leaves focus there and the frames get
+// pasted into the wrong place. Cmd+L (kiroAgent.focusChatInput) reliably moves
+// focus into the chat input. We are already attaching files here.
+se.keystroke('l', {using: 'command down'});
 delay(0.5);
 
 var files = [${frames.map(f => `"${f}"`).join(', ')}];
@@ -627,9 +629,14 @@ var kiro = Application('Kiro');
 kiro.activate();
 delay(0.3);
 var se = Application('System Events');
-// Do NOT press Cmd+L: recent Kiro versions attach the active editor file to
-// the message as context on focusContinueInput (unwanted). Activating Kiro
-// restores focus to the chat input, so we paste the file directly there.
+// Explicitly focus the chat input before pasting. When the last focus was an
+// editor or the side file-viewer tab, activating Kiro alone leaves focus there
+// and the file gets pasted/dropped into the wrong place (e.g. the project).
+// Cmd+L is bound to kiroAgent.focusChatInput, so it moves focus into the chat
+// input reliably. We are already attaching a file here, so the editor-context
+// side effect is irrelevant for this paste path.
+se.keystroke('l', {using: 'command down'});
+delay(0.2);
 se.keystroke('v', {using: 'command down'});
 'done';
     `.trim();
@@ -755,9 +762,11 @@ var kiro = Application('Kiro');
 kiro.activate();
 delay(0.5);
 var se = Application('System Events');
-// Do NOT press Cmd+L: recent Kiro versions attach the active editor file to
-// the message as context on focusContinueInput (unwanted). Activating Kiro
-// restores focus to the chat input, so we paste the frames directly there.
+// Focus the chat input before pasting. If focus was on an editor or the side
+// file-viewer tab, activating Kiro alone leaves focus there and the frames get
+// pasted into the wrong place. Cmd+L (kiroAgent.focusChatInput) reliably moves
+// focus into the chat input. We are already attaching files here.
+se.keystroke('l', {using: 'command down'});
 delay(0.5);
 var files = [${frames.map(f => `"${f}"`).join(', ')}];
 var pasteboard = $.NSPasteboard.generalPasteboard;

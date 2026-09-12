@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.6 — Paste Reliability Fix
+
+### Bug Fixes
+
+**Media pastes always land in the chat input**
+- Screenshots, screen recordings, and iPhone photos/videos now always paste into the Kiro chat input
+- Previously, if focus was on an editor tab or the side file-viewer, the captured file could be dropped into the wrong place (e.g. into the project) instead of the chat
+- Root cause: the paste paths assumed activating Kiro alone restores chat focus, which is false when focus was on an editor or file-viewer
+- Fix: send `Cmd+L` (`kiroAgent.focusChatInput`, a focus-only command) right before `Cmd+V` on all three media paste paths
+
+### Files Modified
+- `packages/bridge/src/shortcut-executor.ts` — added chat-input focus before paste in `pasteFileIntoKiroChat`, `screenRecordToChat`, and `iPhoneCameraToChat`
+
+## v1.5 — Cmd+L Context Leak + Session Health
+
+### Bug Fixes
+
+**Chat context leak (Cmd+L)**
+- Snippet buttons, prompt commands, screenshots, screen recordings, and iPhone captures no longer attach the active editor file to the chat message
+- Recent Kiro versions auto-attach the focused file on `Cmd+L` (`kiroAgent.focusContinueInput`); the text/prompt paths now paste directly without triggering it
+
+**Session health reads the right data**
+- Reads the current session from Kiro's new session logs (`~/.kiro/sessions/<workspace>/sess_*/messages.jsonl`, JSONL) instead of the old, frozen storage location
+- Real context-window usage drives the worried/fire ghost animation
+- Screenshot/attachment counts detected again (session format changed across Kiro versions)
+- With multiple Kiro windows open, health reflects the workspace you last prompted in — targeted via the hook's `session_id`, not a mtime guess
+
+### Other
+- Rebranded to "Kirocan for Mac" (Windows plugin ships separately)
+- README rewritten: `.lplug4` install is the recommended path; embedded Bridge, no terminal/Node.js/SDK
+
 ## v1.2.0 — iPhone Record + Screenshot Fix
 
 ### New Features

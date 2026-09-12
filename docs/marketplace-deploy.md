@@ -22,7 +22,8 @@
 | 1.1 | Submitted | Fixed both issues, rebranded to Kirocan |
 | 1.3 | Submitted | Zero setup, embedded Bridge binary, iPhone video |
 | 1.4 | Submitted | Rebranded to "Kirocan for Mac" (Windows plugin ships separately) |
-| 1.5 | Current | Fixed Cmd+L attaching the active editor file to every chat send/paste |
+| 1.5 | Submitted | Fixed Cmd+L attaching the active editor file to chat sends/pastes; session-health reads new JSONL session logs, workspace-aware |
+| 1.6 | Current | Media pastes (screenshot, screen record, iPhone) always focus the chat input before pasting |
 
 ## Deploy Steps
 
