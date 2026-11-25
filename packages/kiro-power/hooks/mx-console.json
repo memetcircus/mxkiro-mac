@@ -7,7 +7,7 @@
       "trigger": "UserPromptSubmit",
       "action": {
         "type": "command",
-        "command": "SID=$(python3 -c \"import sys,json; print(json.load(sys.stdin).get('session_id',''))\"); curl -s \"http://localhost:9848/state/working?session=$SID\""
+        "command": "SID=$(python3 -c \"import sys,json; print(json.load(sys.stdin).get('session_id',''))\"); curl -s -X POST -H \"X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)\" \"http://127.0.0.1:9848/state/working?session=$SID\""
       },
       "timeout": 5,
       "enabled": true
@@ -18,7 +18,7 @@
       "trigger": "Stop",
       "action": {
         "type": "command",
-        "command": "curl -s http://localhost:9848/state/idle"
+        "command": "curl -s -X POST -H \"X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)\" \"http://127.0.0.1:9848/state/idle\""
       },
       "timeout": 5,
       "enabled": true
@@ -30,7 +30,7 @@
       "matcher": ".*",
       "action": {
         "type": "command",
-        "command": "curl -s http://localhost:9848/state/working"
+        "command": "curl -s -X POST -H \"X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)\" \"http://127.0.0.1:9848/state/working\""
       },
       "timeout": 5,
       "enabled": true
@@ -41,7 +41,7 @@
       "trigger": "PostTaskExec",
       "action": {
         "type": "command",
-        "command": "curl -s http://localhost:9848/state/success"
+        "command": "curl -s -X POST -H \"X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)\" \"http://127.0.0.1:9848/state/success\""
       },
       "timeout": 5,
       "enabled": true

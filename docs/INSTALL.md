@@ -28,12 +28,20 @@ Open Logi Options+ → your MX Creative Console → Actions tab → drag buttons
 
 See the [iPhone Shortcut setup guide](iphone-shortcut-setup.md) to capture video from your iPhone directly into Kiro chat.
 
-**Requires:** iPhone and Mac on the same Wi-Fi network + `ffmpeg` installed (`brew install ffmpeg`).
+**Requires:** iPhone and Mac on the same Wi-Fi network + `ffmpeg` installed (`brew install ffmpeg`). Pressing the button opens a QR code on your Mac; scanning it with the iPhone camera starts the capture Shortcut with a one-time upload URL.
+
+## What this plugin exposes on your network
+
+Nothing, except while you are sending a capture from your iPhone.
+
+- **Control port (9848)** — bound to `127.0.0.1` only, so no other device can reach it. Every request must carry the random per-launch token the Bridge writes to `~/.kiro-mx/bridge-token` (mode `0600`); requests carrying a browser `Origin` header or a non-loopback `Host` header are rejected, state-changing calls are `POST`, and buttons send fixed prompt ids rather than free text.
+- **No WebSocket port** — the WebSocket server the Bridge used to run has been removed entirely.
+- **iPhone upload receiver (9849)** — the only network-reachable port, open only while the iPhone Record button is waiting: it closes after one upload or 60 seconds. The URL carries a one-time token (`http://<your-mac>.local:9849/u/<token>`) shown to your iPhone as a QR code, other paths are refused, and the uploaded file's leading bytes are validated as a real image or video (10 MB photo / 50 MB video cap).
 
 ## Verify Bridge is Running
 
 ```bash
-curl -s http://localhost:9848/health
+curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:9848/health
 ```
 
 Should return `{"status":"ok",...}`
@@ -42,7 +50,7 @@ Should return `{"status":"ok",...}`
 
 | Issue | Solution |
 |-------|----------|
-| Buttons do nothing | Check if Bridge is running: `curl http://localhost:9848/health`. If not, restart Logi Options+. |
+| Buttons do nothing | Check if Bridge is running: `curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:9848/health`. If not, restart Logi Options+. |
 | "node" permission dialog | Click "Allow" — needed for keyboard automation |
 | iPhone Record timeout | Ensure iPhone and Mac on same Wi-Fi. Check hostname in Shortcut URL. |
 

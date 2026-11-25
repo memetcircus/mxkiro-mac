@@ -121,13 +121,13 @@ launchctl load "$PLIST_DST"
 sleep 3
 
 # ─── Verify ───
-if curl -s http://localhost:9848/health | grep -q '"status":"ok"'; then
+if curl -s -H "X-Kirocan-Token: $(cat "$HOME/.kiro-mx/bridge-token" 2>/dev/null)" http://127.0.0.1:9848/health | grep -q '"status":"ok"'; then
   echo ""
   echo "╔══════════════════════════════════════╗"
   echo "║     ✅ MX Kiro Bridge is running!     ║"
   echo "╚══════════════════════════════════════╝"
   echo ""
-  echo "  Bridge: http://localhost:9848"
+  echo "  Bridge: http://127.0.0.1:9848 (token-authenticated, loopback only)"
   echo "  Logs:   tail -f /tmp/mxkiro-bridge.log"
   echo ""
   echo "  Next steps:"

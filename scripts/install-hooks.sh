@@ -19,7 +19,7 @@ cat > "$HOOKS_DIR/notify-bridge-working.kiro.hook" << 'EOF'
   },
   "then": {
     "type": "runCommand",
-    "command": "curl -s http://localhost:9848/state/working"
+    "command": "curl -s -X POST -H \"X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)\" \"http://127.0.0.1:9848/state/working\""
   }
 }
 EOF
@@ -35,7 +35,7 @@ cat > "$HOOKS_DIR/notify-bridge-idle.kiro.hook" << 'EOF'
   },
   "then": {
     "type": "runCommand",
-    "command": "curl -s http://localhost:9848/state/idle"
+    "command": "curl -s -X POST -H \"X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)\" \"http://127.0.0.1:9848/state/idle\""
   }
 }
 EOF

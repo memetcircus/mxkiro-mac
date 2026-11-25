@@ -40,9 +40,17 @@ MX Creative Console → C# Plugin (Logi SDK) → HTTP → Bridge Service (Node.j
 ```
 
 - **C# Plugin** — Runs inside Logi Plugin Service, renders LCD animations, sends HTTP requests
-- **Bridge Service** — Node.js orchestrator on `localhost:9848`, routes commands to Kiro IDE
+- **Bridge Service** — Node.js orchestrator on `127.0.0.1:9848` (loopback only, token-authenticated), routes commands to Kiro IDE
 - **Kiro Hooks** — IDE events (`promptSubmit`, `agentStop`) notify Bridge of state changes
 - **AppleScript** — Keyboard simulation for Kiro IDE interaction (Cmd+L, Ctrl+C, Cmd+Shift+4, etc.)
+
+## What this plugin exposes on your network
+
+Nothing, except for the few seconds you are sending a capture from your iPhone.
+
+- **Control port (9848)** — bound to `127.0.0.1` only, so it is not reachable from your network. Every request must carry a random token that the Bridge mints at each launch and writes to `~/.kiro-mx/bridge-token` with `0600` permissions. Requests with a browser `Origin` header or a non-loopback `Host` header are rejected, and all state-changing calls are `POST`. Buttons send fixed prompt ids, never free text, so a local caller cannot choose what Kiro is told to do.
+- **No WebSocket port** — the WebSocket server the Bridge used to run has been removed entirely.
+- **iPhone upload receiver (9849)** — the only port reachable from your Wi-Fi, and only while you are using the iPhone Record button. It opens when you press the button and closes after one upload or 60 seconds, whichever comes first. Its URL contains a one-time token (`http://<your-mac>.local:9849/u/<token>`) delivered to your iPhone as a QR code on your Mac screen; a request to any other path is refused. The uploaded file's leading bytes are checked against known image and video signatures, and oversized uploads are rejected (10 MB for photos, 50 MB for video).
 
 ## Installation
 
@@ -171,8 +179,8 @@ npx tsx scripts/generate-sprites.ts
 # Plugin restart
 pkill -f LogiPluginService; sleep 4; open -a logioptionsplus
 
-# Check Bridge health
-curl -s http://localhost:9848/health | python3 -m json.tool
+# Check Bridge health (the token file is written by the Bridge at launch)
+curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:9848/health | python3 -m json.tool
 ```
 
 ## Troubleshooting
@@ -180,7 +188,7 @@ curl -s http://localhost:9848/health | python3 -m json.tool
 | Issue | Solution |
 |-------|----------|
 | "node" in macOS Privacy settings | This is the Kirocan Bridge service. It needs Accessibility and Screen Recording permissions to send keystrokes and capture screenshots. |
-| Bridge not responding | Check: `curl -s http://localhost:9848/health`. If offline, restart Logi (the plugin auto-spawns the Bridge on load): `pkill -f LogiPluginService; sleep 4; open -a logioptionsplus` |
+| Bridge not responding | Check: `curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:9848/health`. If offline, restart Logi (the plugin auto-spawns the Bridge on load): `pkill -f LogiPluginService; sleep 4; open -a logioptionsplus` |
 | Plugin not loading | Restart Logi: `pkill -f LogiPluginService; sleep 4; open -a logioptionsplus` |
 | Non-ASCII characters garbled | Known Kiro/Electron clipboard bug when copying FROM Kiro chat. Non-English characters (ö, ü, ñ, é, etc.) get corrupted. Works fine when copying from other apps (browser, Notes, VS Code). |
 
@@ -188,7 +196,9 @@ curl -s http://localhost:9848/health | python3 -m json.tool
 
 The iPhone Record button lets you capture video from your iPhone and have frames automatically extracted and pasted into Kiro chat. Useful for recording physical screens, whiteboards, or devices.
 
-**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/77cf9e0d6118431d99fcb7f955b2cc55) → Open on iPhone → Change `Akifs-Mac-mini.local` to your Mac's hostname.
+**How it works:** press the iPhone Record button → a QR code opens in Preview on your Mac → scan it with the iPhone camera → the "Kiro Record" Shortcut runs with the one-time upload URL as its input → record → frames land in Kiro chat.
+
+**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/77cf9e0d6118431d99fcb7f955b2cc55) → Open on iPhone. No hostname to edit: the URL comes from the QR code.
 
 <p align="center">
   <img src="assets/Kiro_Record_Shortcut.png" alt="Kiro Record Shortcut configuration" width="300">
@@ -197,15 +207,14 @@ The iPhone Record button lets you capture video from your iPhone and have frames
 **Manual Shortcut setup:**
 
 1. Open **Shortcuts** app on iPhone
-2. Create a new Shortcut named "Kiro Record"
+2. Create a new Shortcut named "Kiro Record" and turn on "Accept Shortcut Input" (Text)
 3. Add these actions:
    - **Record Video** (back camera, ~5 seconds)
-   - **Get Contents of URL**: `http://YOUR-MAC.local:9849/receive-photo`, Method: POST, Body: File (video)
+   - **Get Contents of URL**: URL = **Shortcut Input**, Method: POST, Body: File (video)
    - **Show Notification**: "Sent to Kiro!"
-4. Replace `YOUR-MAC.local` with your Mac's hostname (shown in notification when you press the button)
-5. Add Shortcut to Home Screen widget or Action Button for quick access
+4. Add Shortcut to Home Screen widget or Action Button for quick access
 
-**Network:** iPhone and Mac must be on the same Wi-Fi network.
+**Network:** iPhone and Mac must be on the same Wi-Fi network. The upload URL is single-use, so you scan the QR code each time you capture.
 
 **First use:** Allow incoming connections for `node` when macOS firewall dialog appears.
 

@@ -34,7 +34,7 @@ const configPath = join(KIRO_MX_DIR, 'config.json');
 if (!existsSync(configPath)) {
   console.log('\n2️⃣  Generating default config...');
   const defaultConfig = {
-    bridge: { port: 9847, host: 'localhost' },
+    bridge: { port: 9848, host: '127.0.0.1' },
     pages: [
       {
         name: 'Prompts',
@@ -110,7 +110,7 @@ const hookWorking = JSON.stringify({
   description: "Notify MX Kiro Bridge when prompt is submitted (starts ghost animation).",
   version: "1",
   when: { type: "promptSubmit" },
-  then: { type: "runCommand", command: "curl -s http://localhost:9848/state/working" }
+  then: { type: "runCommand", command: 'curl -s -X POST -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" "http://127.0.0.1:9848/state/working"' }
 }, null, 2);
 
 const hookIdle = JSON.stringify({
@@ -119,7 +119,7 @@ const hookIdle = JSON.stringify({
   description: "Notify MX Kiro Bridge when agent stops (stops ghost animation).",
   version: "1",
   when: { type: "agentStop" },
-  then: { type: "runCommand", command: "curl -s http://localhost:9848/state/idle" }
+  then: { type: "runCommand", command: 'curl -s -X POST -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" "http://127.0.0.1:9848/state/idle"' }
 }, null, 2);
 
 // Discover workspace paths from Kiro session storage (base64-encoded folder names)

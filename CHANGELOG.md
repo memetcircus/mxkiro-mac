@@ -1,5 +1,44 @@
 # Changelog
 
+## v1.7 — Security Hardening
+
+### Security
+
+**The helper is now private to your Mac**
+- The Bridge listens on `127.0.0.1` only. No other device on your Wi-Fi can reach it, and neither can a web page you have open.
+- Every request must carry a random token that the Bridge mints at each launch. The plugin receives it when it starts the Bridge; local tools (the Kiro state hooks) read it from `~/.kiro-mx/bridge-token`, which is written with `0600` permissions and deleted on shutdown.
+- Requests that carry a browser `Origin` header, or a `Host` header that is not loopback, are rejected — so a page in your browser cannot reach the helper even from your own machine.
+- Every action is now a `POST`; a plain link or image URL can no longer trigger one.
+
+**Buttons send prompt ids, not free text**
+- The console sends a fixed id such as `explain` or `be-honest`, and the Bridge looks the text up in its own catalog. Unknown ids are refused. Nothing can hand the Kiro agent arbitrary instructions through the helper any more.
+
+**The WebSocket server is gone**
+- The shipped plugin never used it, so it was removed rather than put behind authentication. One less port, one less surface.
+
+**iPhone uploads are one-time and validated**
+- Pressing iPhone Record now opens a QR code in Preview on your Mac. Scanning it with the iPhone camera launches the "Kiro Record" Shortcut with a single-use upload URL, so there is no hostname to type into the Shortcut any more and no reusable address.
+- The upload receiver accepts exactly one upload at a secret path, closes after that upload or 60 seconds, refuses any other path, and checks the uploaded file's leading bytes against real image and video signatures (10 MB photo / 50 MB video cap).
+- A macOS notification states what is open, for how long, and that it accepts a single upload.
+
+### Documentation
+- README and `docs/INSTALL.md` gained a "What this plugin exposes on your network" section.
+- `docs/iphone-shortcut-setup.md` rewritten for the QR flow, including the typed 6-character token fallback.
+- Health-check snippets use the token-bearing `127.0.0.1` form.
+
+### Files Modified
+- `packages/bridge/src/auth.ts` (new) — per-launch token, `0600` token file, Origin/Host/token guard
+- `packages/bridge/src/prompt-catalog.ts` (new) — the fixed prompt and snippet id catalog
+- `packages/bridge/src/qr-setup.ts` (new) — one-time upload token, QR rendering, Preview presentation
+- `packages/bridge/src/ws-server.ts` (deleted) — WebSocket server removed
+- `packages/bridge/src/http-server.ts`, `index.ts`, `photo-receiver.ts`, `shortcut-executor.ts` — auth gate, POST-only routes, id-based prompts, one-time upload path, media validation
+- `packages/shared/src/constants.ts`, `packages/bridge/package.json` — WebSocket constants dropped, `qrcode` dependency added
+- `KiroMxConsolePlugin/src/Bridge/BridgeAuth.cs` (new), `Bridge/BridgeClient.cs`, `KiroMxConsolePlugin.cs` — token generation and handover, POST requests with the token header
+- `KiroMxConsolePlugin/src/Actions/**` — every button sends its fixed prompt/snippet id
+- `KiroMxConsolePlugin/src/package/metadata/LoupedeckPackage.yaml` — version 1.7
+- `scripts/install-hooks.sh`, `scripts/setup.ts`, `scripts/install.sh`, `packages/kiro-power/hooks/mx-console.json` — hooks POST with the token header to `127.0.0.1`
+- `README.md`, `docs/INSTALL.md`, `docs/iphone-shortcut-setup.md`, `docs/marketplace-v1.7-submission.md` (new) — network disclosure, QR flow, submission notes
+
 ## v1.6 — Paste Reliability Fix
 
 ### Bug Fixes
