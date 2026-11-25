@@ -1,11 +1,22 @@
 import { createServer, IncomingMessage, ServerResponse, Server } from 'node:http';
-import { writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+
+/** Photos are small; a 10 MB cap still covers a full-resolution iPhone JPEG. */
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+/** 5-10s of 1080p iPhone video is 15-30 MB, so 50 MB leaves headroom. */
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+/** Close the receiver rather than let an unknown caller keep probing. */
+const MAX_INVALID_REQUESTS = 5;
 
 export interface ReceiverOptions {
   port: number;
   timeoutMs: number;
   savePath: string;
-  maxSizeBytes: number;
+  /** One-time token that forms the only accepted upload path: /u/<token>. */
+  uploadToken: string;
+  maxImageBytes: number;
+  maxVideoBytes: number;
 }
 
 export interface ReceiverResult {
@@ -17,7 +28,7 @@ export interface ReceiverResult {
 /**
  * Temporary single-use HTTP server that accepts a photo or video upload from iPhone Shortcut.
  * Opens on a dedicated port, accepts one valid media POST, saves to disk, and closes.
- * Auto-closes after timeout if no media arrives.
+ * Auto-closes after timeout, or after too many invalid requests, if no media arrives.
  */
 export class PhotoReceiver {
   private server: Server | null = null;
@@ -45,6 +56,7 @@ export class PhotoReceiver {
 
     return new Promise((resolve) => {
       let resolved = false;
+      let invalidRequests = 0;
 
       const done = (result: ReceiverResult) => {
         if (resolved) return;
@@ -53,11 +65,22 @@ export class PhotoReceiver {
         resolve(result);
       };
 
+      // Answer the caller, then give up entirely once probing is obvious.
+      const refuse = (res: ServerResponse, status: number, body: Record<string, unknown>) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(body));
+
+        invalidRequests += 1;
+        if (invalidRequests >= MAX_INVALID_REQUESTS) {
+          console.warn(`📱 Photo receiver closing after ${invalidRequests} invalid requests`);
+          done({ success: false, error: 'Too many invalid upload attempts' });
+        }
+      };
+
       this.server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-        // Only accept POST /receive-photo
-        if (req.method !== 'POST' || !req.url?.startsWith('/receive-photo')) {
-          res.writeHead(404, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Not found' }));
+        // Only accept POST on the exact one-time upload path
+        if (req.method !== 'POST' || !isUploadPath(req.url, options.uploadToken)) {
+          refuse(res, 404, { error: 'Not found' });
           return;
         }
 
@@ -69,10 +92,12 @@ export class PhotoReceiver {
         const isRawVideo = contentType.startsWith('video/');
 
         if (!isMultipart && !isRawImage && !isRawVideo) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Expected multipart/form-data, image/*, or video/* content-type' }));
+          refuse(res, 400, { error: 'Expected multipart/form-data, image/*, or video/* content-type' });
           return;
         }
+
+        // Images get the tighter cap; multipart may carry a video, so it gets the video cap.
+        const maxSizeBytes = isRawImage ? options.maxImageBytes : options.maxVideoBytes;
 
         // Read body with size limit
         const chunks: Buffer[] = [];
@@ -81,9 +106,8 @@ export class PhotoReceiver {
         try {
           for await (const chunk of req) {
             totalSize += (chunk as Buffer).length;
-            if (totalSize > options.maxSizeBytes) {
-              res.writeHead(413, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ error: 'File too large', maxBytes: options.maxSizeBytes }));
+            if (totalSize > maxSizeBytes) {
+              refuse(res, 413, { error: 'File too large', maxBytes: maxSizeBytes });
               return;
             }
             chunks.push(chunk as Buffer);
@@ -98,72 +122,49 @@ export class PhotoReceiver {
 
         // Extract media data
         let mediaBuffer: Buffer;
+        let isVideo: boolean;
+
         if (isMultipart) {
           const extracted = extractMediaFromMultipart(body, contentType);
           if (!extracted) {
-            res.writeHead(400, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'No media found in multipart body' }));
+            refuse(res, 400, { error: 'No media found in multipart body' });
             return;
           }
           mediaBuffer = extracted.buffer;
-          // Use detected type from multipart headers if available
-          const detectedVideo = extracted.isVideo || isRawVideo;
-          const ext = detectedVideo ? detectVideoExtension(mediaBuffer, contentType) : detectImageExtension(mediaBuffer);
-          const finalPath = `${options.savePath}${ext}`;
-
-          try {
-            writeFileSync(finalPath, mediaBuffer);
-          } catch (err: any) {
-            res.writeHead(500, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: `Failed to save: ${err.message}` }));
-            return;
-          }
-
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: true, size: mediaBuffer.length, type: detectedVideo ? 'video' : 'image' }));
-
-          console.log(`📱 Media received: ${mediaBuffer.length} bytes (${detectedVideo ? 'video' : 'image'}) from ${req.socket.remoteAddress}`);
-          done({ success: true, filePath: finalPath });
+          isVideo = extracted.isVideo;
         } else {
           mediaBuffer = body;
-
-          if (isRawVideo) {
-            // Video: save with appropriate extension
-            const ext = detectVideoExtension(mediaBuffer, contentType);
-            const finalPath = `${options.savePath}${ext}`;
-            try {
-              writeFileSync(finalPath, mediaBuffer);
-            } catch (err: any) {
-              res.writeHead(500, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ error: `Failed to save: ${err.message}` }));
-              return;
-            }
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ ok: true, size: mediaBuffer.length, type: 'video' }));
-            console.log(`📱 Video received: ${mediaBuffer.length} bytes from ${req.socket.remoteAddress}`);
-            done({ success: true, filePath: finalPath });
-          } else {
-            // Image: validate magic bytes
-            if (!isValidImage(mediaBuffer)) {
-              res.writeHead(400, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ error: 'Invalid image data' }));
-              return;
-            }
-            const ext = detectImageExtension(mediaBuffer);
-            const finalPath = `${options.savePath}${ext}`;
-            try {
-              writeFileSync(finalPath, mediaBuffer);
-            } catch (err: any) {
-              res.writeHead(500, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ error: `Failed to save: ${err.message}` }));
-              return;
-            }
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ ok: true, size: mediaBuffer.length, type: 'image' }));
-            console.log(`📱 Photo received: ${mediaBuffer.length} bytes from ${req.socket.remoteAddress}`);
-            done({ success: true, filePath: finalPath });
-          }
+          isVideo = isRawVideo;
         }
+
+        // Magic bytes must agree with the declared kind on every path
+        const valid = isVideo ? isValidVideo(mediaBuffer) : isValidImage(mediaBuffer);
+        if (!valid) {
+          refuse(res, 415, { error: 'Unsupported media' });
+          return;
+        }
+
+        if (!isVideo && mediaBuffer.length > options.maxImageBytes) {
+          refuse(res, 413, { error: 'File too large', maxBytes: options.maxImageBytes });
+          return;
+        }
+
+        const ext = isVideo ? detectVideoExtension(mediaBuffer, contentType) : detectImageExtension(mediaBuffer);
+        const finalPath = `${options.savePath}${ext}`;
+
+        try {
+          writeFileSync(finalPath, mediaBuffer);
+        } catch (err: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: `Failed to save: ${err.message}` }));
+          return;
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, size: mediaBuffer.length, type: isVideo ? 'video' : 'image' }));
+
+        console.log(`📱 Media received: ${mediaBuffer.length} bytes (${isVideo ? 'video' : 'image'}) from ${req.socket.remoteAddress}`);
+        done({ success: true, filePath: finalPath });
       });
 
       // Timeout
@@ -201,6 +202,19 @@ export class PhotoReceiver {
       this.server = null;
     }
   }
+}
+
+/**
+ * The request URL must be exactly /u/<uploadToken>; the token is compared in
+ * constant time so a wrong token leaks nothing about the right one.
+ */
+function isUploadPath(url: string | undefined, uploadToken: string): boolean {
+  const pathname = (url || '').split('?')[0] || '';
+  const expected = `/u/${uploadToken}`;
+
+  const a = Buffer.from(pathname);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /**
@@ -255,7 +269,7 @@ function detectVideoExtension(buffer: Buffer, contentType: string): string {
   if (contentType.includes('quicktime') || contentType.includes('mov')) return '.mov';
   if (contentType.includes('mp4')) return '.mp4';
   // Check for MP4/MOV magic bytes (ftyp at offset 4)
-  if (buffer.length >= 8 && buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70) {
+  if (hasFtypBox(buffer)) {
     return '.mp4';
   }
   return '.mov'; // default for iPhone video
@@ -268,10 +282,16 @@ function detectImageExtension(buffer: Buffer): string {
   if (buffer[0] === 0xFF && buffer[1] === 0xD8) return '.jpg';
   if (buffer[0] === 0x89 && buffer[1] === 0x50) return '.png';
   // HEIC
-  if (buffer.length >= 12 && buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70) {
+  if (hasFtypBox(buffer)) {
     return '.heic';
   }
   return '.jpg'; // default
+}
+
+/** ISO base media files carry an 'ftyp' box at offset 4. */
+function hasFtypBox(buffer: Buffer): boolean {
+  return buffer.length >= 12 &&
+    buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70;
 }
 
 /**
@@ -292,10 +312,23 @@ function isValidImage(buffer: Buffer): boolean {
   }
 
   // HEIC/HEIF: has 'ftyp' at offset 4
-  if (buffer.length >= 12 &&
-      buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70) {
+  if (hasFtypBox(buffer)) {
     return true;
   }
 
   return false;
+}
+
+// Brands iPhone capture and Shortcuts export produce (QuickTime and MP4 family).
+const VIDEO_BRANDS = ['qt  ', 'isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'M4V ', 'M4VH', 'M4VP', 'avc1', 'mmp4', 'dash'];
+
+/**
+ * Check magic bytes to verify the buffer contains MOV/MP4 video data:
+ * an 'ftyp' box at offset 4 followed by a known brand.
+ */
+function isValidVideo(buffer: Buffer): boolean {
+  if (!hasFtypBox(buffer)) return false;
+
+  const brand = buffer.subarray(8, 12).toString('latin1');
+  return VIDEO_BRANDS.includes(brand);
 }

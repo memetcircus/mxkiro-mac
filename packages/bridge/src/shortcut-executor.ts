@@ -1,7 +1,17 @@
 import { exec, spawn } from 'node:child_process';
-import { platform, networkInterfaces, hostname } from 'node:os';
+import { platform } from 'node:os';
 import { unlinkSync, existsSync } from 'node:fs';
-import { PhotoReceiver } from './photo-receiver.js';
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, PhotoReceiver } from './photo-receiver.js';
+import {
+  buildQrPayload,
+  buildUploadUrl,
+  mintUploadToken,
+  presentQrPng,
+  removeQrArtifact,
+  resolveReceiverHost,
+  scheduleQrCleanup,
+  writeQrPng,
+} from './qr-setup.js';
 
 /**
  * Executes keyboard shortcuts and sends prompts to Kiro IDE.
@@ -673,18 +683,46 @@ se.keystroke('v', {using: 'command down'});
       return;
     }
 
-    const { hostname: localHostname, ips } = this.getLocalNetworkInfo();
     const port = 9849;
     const savePath = '/tmp/kiro-iphone-media';
 
-    const ipList = ips.join(', ');
-    await this.showNotification('📱 iPhone Camera', `Waiting for photo/video...\\nURL: ${localHostname}:${port}\\nIPs: ${ipList}`, false);
+    // One-time token per press: the receiver answers on /u/<token> and nowhere else.
+    const uploadToken = mintUploadToken();
+
+    let host: string;
+    try {
+      host = await resolveReceiverHost();
+    } catch (error: any) {
+      await this.showNotification('📱 iPhone Camera', error?.message || 'No network address available', true);
+      return;
+    }
+
+    const uploadUrl = buildUploadUrl(host, port, uploadToken);
+    const window = `Port ${port} is open to your local network for 60 seconds and accepts exactly one upload.`;
+
+    // Disclosure: the user sees what is opened, for how long, and how often it fires.
+    let qrPath: string | null = null;
+    try {
+      qrPath = await writeQrPng(buildQrPayload(uploadUrl));
+      await presentQrPng(qrPath);
+      scheduleQrCleanup(qrPath);
+      await this.showNotification('📱 iPhone Camera', `Scan the QR code that just opened. ${window}`, false);
+    } catch (error: any) {
+      // Headless fallback: no QR, so hand the user the full URL and the token.
+      if (qrPath) {
+        await removeQrArtifact(qrPath).catch(() => {});
+      }
+      console.error(`📱 QR code unavailable: ${error?.message || error}`);
+      await this.showNotification('📱 iPhone Camera', `QR code unavailable. Upload to ${uploadUrl} (token ${uploadToken}). ${window}`, false);
+    }
 
     const result = await this.photoReceiver.start({
       port,
       timeoutMs: 60_000,
       savePath,
-      maxSizeBytes: 50 * 1024 * 1024,
+      uploadToken,
+      maxImageBytes: MAX_IMAGE_BYTES,
+      maxVideoBytes: MAX_VIDEO_BYTES,
     });
 
     if (!result.success) {
@@ -800,19 +838,6 @@ for (var i = 0; i < files.length; i++) {
     const escapedTitle = title.replace(/"/g, '\\"');
     const soundClause = sound ? ' sound name "Submarine"' : '';
     exec(`osascript -e 'display notification "${escaped}" with title "${escapedTitle}"${soundClause}'`);
-  }
-
-  private getLocalNetworkInfo(): { hostname: string; ips: string[] } {
-    const ips: string[] = [];
-    const interfaces = networkInterfaces();
-    for (const name of Object.keys(interfaces)) {
-      for (const iface of interfaces[name] || []) {
-        if (iface.family === 'IPv4' && !iface.internal) {
-          ips.push(iface.address);
-        }
-      }
-    }
-    return { hostname: hostname(), ips };
   }
 
   private async executeMacOS(shortcut: string): Promise<void> {
