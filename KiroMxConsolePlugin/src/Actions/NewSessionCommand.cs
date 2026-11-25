@@ -1,18 +1,17 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     public class NewSessionCommand : PluginDynamicCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public NewSessionCommand()
             : base("New Session", "Start a new Kiro chat session", "Kiro Controls") { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/session/new");
+            _ = Bridge.PostAsync("/session/new");
             PluginLog.Info("🆕 New session requested");
         }
 

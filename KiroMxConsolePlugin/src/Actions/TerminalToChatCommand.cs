@@ -1,7 +1,6 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     /// <summary>
     /// Sends terminal output to Kiro chat (Cmd+Shift+R).
@@ -9,14 +8,14 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// </summary>
     public class TerminalToChatCommand : PluginDynamicCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public TerminalToChatCommand()
             : base("Terminal to Chat", "Send terminal output to Kiro chat", "Kiro Controls") { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/terminal-to-chat");
+            _ = Bridge.PostAsync("/terminal-to-chat");
             PluginLog.Info("⌨️ Terminal to chat requested");
         }
 

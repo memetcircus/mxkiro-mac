@@ -1,7 +1,6 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     /// <summary>
     /// Sends "understand this workspace" prompt to Kiro.
@@ -9,15 +8,14 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// </summary>
     public class UnderstandWorkspaceCommand : PluginDynamicCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public UnderstandWorkspaceCommand()
             : base("Understand Workspace", "Ask Kiro to analyze and summarize the project", "Kiro Controls") { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/prompt?text=" +
-                Uri.EscapeDataString("Analyze this workspace. Summarize what this project is, what the key folders and files are, and what context you need before helping me."));
+            _ = Bridge.PostPromptAsync("understand-workspace");
             PluginLog.Info("🔍 Understand workspace requested");
         }
 

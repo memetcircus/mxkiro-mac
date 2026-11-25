@@ -1,18 +1,17 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     public class BeHonestSnippet : AnimatedCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public BeHonestSnippet()
             : base("Be Honest", "Append: be honest and critical", "Kiro Snippets", tileIndex: 1) { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/snippet?text=" + Uri.EscapeDataString("Be honest and critical. Point out what is wrong, suggest better approaches."));
+            _ = Bridge.PostSnippetAsync("be-honest");
             PluginLog.Info("📝 Snippet: Be Honest");
         }
 

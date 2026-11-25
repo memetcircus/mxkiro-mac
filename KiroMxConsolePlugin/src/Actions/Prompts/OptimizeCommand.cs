@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     {
         public OptimizeCommand() : base("Optimize", "Optimize performance.", tileIndex: 5) { }
 
-        protected override String Prompt => "optimize this code";
+        protected override String PromptId => "optimize";
 
         protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Optimize";
     }

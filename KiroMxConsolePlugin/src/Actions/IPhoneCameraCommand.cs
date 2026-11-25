@@ -1,7 +1,6 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     /// <summary>
     /// MX Console button that triggers iPhone camera → Kiro chat flow.
@@ -10,14 +9,14 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// </summary>
     public class IPhoneCameraCommand : PluginDynamicCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public IPhoneCameraCommand()
             : base("iPhone Camera", "Capture photo with iPhone and paste into Kiro chat", "Kiro Controls") { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/iphone-camera");
+            _ = Bridge.PostAsync("/iphone-camera");
             PluginLog.Info("📱 iPhone camera to chat requested");
         }
 

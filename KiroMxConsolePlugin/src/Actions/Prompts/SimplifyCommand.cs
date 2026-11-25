@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     {
         public SimplifyCommand() : base("Simplify", "Simplify code, remove over-engineering.", tileIndex: 8) { }
 
-        protected override String Prompt => "simplify this code";
+        protected override String PromptId => "simplify";
 
         protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Simplify";
     }

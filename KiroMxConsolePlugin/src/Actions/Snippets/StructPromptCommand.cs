@@ -1,7 +1,6 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     /// <summary>
     /// Reads the current chat input text and sends it to Kiro
@@ -9,14 +8,14 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// </summary>
     public class StructPromptCommand : PluginDynamicCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public StructPromptCommand()
             : base("Struct Prompt", "Restructure your prompt for clarity", "Kiro Snippets") { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/struct");
+            _ = Bridge.PostAsync("/struct");
             PluginLog.Info("📐 Struct prompt requested");
         }
 

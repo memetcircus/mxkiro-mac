@@ -1,18 +1,17 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     public class ExplainWhySnippet : AnimatedCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public ExplainWhySnippet()
             : base("Explain Why", "Append: explain your reasoning", "Kiro Snippets", tileIndex: 4) { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/snippet?text=" + Uri.EscapeDataString("Explain your reasoning and tradeoffs before acting."));
+            _ = Bridge.PostSnippetAsync("explain-why");
             PluginLog.Info("📝 Snippet: Explain Why");
         }
 

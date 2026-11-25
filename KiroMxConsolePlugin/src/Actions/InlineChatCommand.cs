@@ -1,7 +1,6 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     /// <summary>
     /// Opens Kiro inline chat (Cmd+I) in the active editor.
@@ -9,14 +8,14 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// </summary>
     public class InlineChatCommand : PluginDynamicCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public InlineChatCommand()
             : base("Inline Chat", "Open inline chat at cursor", "Kiro Controls") { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/inline-chat");
+            _ = Bridge.PostAsync("/inline-chat");
             PluginLog.Info("✏️ Inline chat requested");
         }
 

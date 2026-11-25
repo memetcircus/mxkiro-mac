@@ -1,11 +1,10 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     public class KiroStopCommand : AnimatedCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public KiroStopCommand()
             : base("Stop Kiro", "Cancel current Kiro operation", "Kiro Controls", tileIndex: 5) { }
@@ -14,7 +13,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                using var response = await Http.GetAsync("http://localhost:9848/cancel");
+                await Bridge.PostAsync("/cancel");
                 PluginLog.Info("🛑 Cancel sent to bridge");
             }
             catch (Exception ex)

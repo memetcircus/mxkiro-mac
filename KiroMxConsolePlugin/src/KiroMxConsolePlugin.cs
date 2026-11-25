@@ -3,6 +3,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     using System;
     using System.Diagnostics;
     using System.IO;
+    using System.Net;
     using System.Net.Http;
     using System.Text.Json;
     using System.Threading;
@@ -88,10 +89,17 @@ namespace Loupedeck.KiroMxConsolePlugin
                 // Check if bridge is already running (from a previous load or external start)
                 try
                 {
-                    var check = Http.GetAsync("http://localhost:9848/health").Result;
+                    using var probe = BridgeAuth.NewRequest(HttpMethod.Get, "/health");
+                    using var check = Http.SendAsync(probe).Result;
                     if (check.IsSuccessStatusCode)
                     {
                         PluginLog.Info("Bridge already running, skipping spawn");
+                        return;
+                    }
+                    if (check.StatusCode == HttpStatusCode.Unauthorized)
+                    {
+                        BridgeAuth.AdoptTokenFromFile();
+                        PluginLog.Info("Bridge already running, adopted its token");
                         return;
                     }
                 }
@@ -112,6 +120,9 @@ namespace Loupedeck.KiroMxConsolePlugin
                 // Ensure ffmpeg and other tools are discoverable
                 startInfo.Environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" +
                     (Environment.GetEnvironmentVariable("PATH") ?? "");
+
+                // Per-launch shared secret for the control port
+                startInfo.Environment["KIROCAN_TOKEN"] = BridgeAuth.Token;
 
                 this._bridgeProcess = Process.Start(startInfo);
                 PluginLog.Info($"Bridge started (PID: {this._bridgeProcess?.Id})");
@@ -145,7 +156,9 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                var response = await Http.GetStringAsync("http://localhost:9848/health");
+                using var request = BridgeAuth.NewRequest(HttpMethod.Get, "/health");
+                using var healthResponse = await Http.SendAsync(request);
+                var response = await healthResponse.Content.ReadAsStringAsync();
 
                 // Parse health data
                 try

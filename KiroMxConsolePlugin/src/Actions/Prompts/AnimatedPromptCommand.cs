@@ -27,13 +27,13 @@ namespace Loupedeck.KiroMxConsolePlugin
         }
 
         /// <summary>
-        /// The short prompt text sent to Kiro chat.
+        /// The Bridge prompt catalog id sent to Kiro chat.
         /// </summary>
-        protected abstract String Prompt { get; }
+        protected abstract String PromptId { get; }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = this._bridge.SendPromptAsync(this.Prompt);
+            _ = this._bridge.PostPromptAsync(this.PromptId);
         }
 
         protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize)

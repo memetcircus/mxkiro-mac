@@ -1,18 +1,17 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     public class NoTestsSnippet : AnimatedCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public NoTestsSnippet()
             : base("No Tests", "Append: don't add tests", "Kiro Snippets", tileIndex: 7) { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/snippet?text=" + Uri.EscapeDataString("Skip tests for now. Focus on implementation only."));
+            _ = Bridge.PostSnippetAsync("no-tests");
             PluginLog.Info("📝 Snippet: No Tests");
         }
 

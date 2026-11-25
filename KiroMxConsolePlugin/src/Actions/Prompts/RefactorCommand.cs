@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     {
         public RefactorCommand() : base("Refactor", "Refactor the code, apply SOLID principles.", tileIndex: 1) { }
 
-        protected override String Prompt => "refactor this code";
+        protected override String PromptId => "refactor";
 
         protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Refactor";
     }

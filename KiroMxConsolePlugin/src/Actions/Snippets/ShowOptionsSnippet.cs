@@ -1,18 +1,17 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
-    using System.Net.Http;
 
     public class ShowOptionsSnippet : AnimatedCommand
     {
-        private static readonly HttpClient Http = new HttpClient();
+        private static readonly BridgeClient Bridge = new BridgeClient();
 
         public ShowOptionsSnippet()
             : base("Show Options", "Append: give me alternatives", "Kiro Snippets", tileIndex: 3) { }
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Http.GetAsync("http://localhost:9848/snippet?text=" + Uri.EscapeDataString("Show me 2-3 alternatives with tradeoffs for each."));
+            _ = Bridge.PostSnippetAsync("show-options");
             PluginLog.Info("📝 Snippet: Show Options");
         }
 

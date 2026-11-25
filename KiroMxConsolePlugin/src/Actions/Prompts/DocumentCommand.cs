@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     {
         public DocumentCommand() : base("Document", "Add documentation to code.", tileIndex: 7) { }
 
-        protected override String Prompt => "document this code";
+        protected override String PromptId => "document";
 
         protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Document";
     }
