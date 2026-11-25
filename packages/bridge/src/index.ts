@@ -1,6 +1,6 @@
-import { BRIDGE_PORT, AVAILABLE_MODELS, HealthLevel, KiroState } from '@mxkiro/shared';
-import { WsServer } from './ws-server.js';
+import { BRIDGE_HTTP_PORT, AVAILABLE_MODELS, HealthLevel, KiroState } from '@mxkiro/shared';
 import { HttpServer } from './http-server.js';
+import { resolveToken, writeTokenFile, removeTokenFile } from './auth.js';
 import { AcpClient } from './acp-client.js';
 import { ConfigManager } from './config-manager.js';
 import { SessionMonitor } from './session-monitor.js';
@@ -75,88 +75,12 @@ function isMediaBlocked(): boolean {
   return mediaCount >= MEDIA_BLOCK_MIN;
 }
 
-// WebSocket server — Logi Plugin connects here
-const wsServer = new WsServer(BRIDGE_PORT);
-
-// HTTP endpoints — Kiro Hooks call these
-const httpServer = new HttpServer(BRIDGE_PORT + 1);
+// HTTP control port — 127.0.0.1 only, token + Origin/Host guarded
+const bridgeToken = resolveToken();
+const httpServer = new HttpServer(BRIDGE_HTTP_PORT, bridgeToken);
 
 // ACP client — connects to Kiro CLI
 const acpClient = new AcpClient();
-
-// --- Wire Plugin → Bridge → Kiro ---
-
-wsServer.onMessage((msg) => {
-  console.log('📥 Plugin →', msg.type);
-
-  switch (msg.type) {
-    case 'button_press': {
-      const button = config.getButtonForPress(msg.page, msg.buttonIndex);
-      if (!button) {
-        console.warn(`⚠️ No button config for page=${msg.page} index=${msg.buttonIndex}`);
-        return;
-      }
-
-      if (button.type === 'skill' || button.type === 'steering') {
-        shortcuts.sendToKiroChat(button.value);
-      } else if (button.type === 'shortcut') {
-        shortcuts.execute(button.value);
-      } else if (button.type === 'command') {
-        shortcuts.sendToKiroChat(button.value);
-      }
-      break;
-    }
-
-    case 'dial_rotate': {
-      const session = sessionMonitor.navigateBy(msg.ticks);
-      if (session) {
-        acpClient.loadSession(session.id);
-        wsServer.broadcast({
-          type: 'session_loaded',
-          session,
-          index: sessionMonitor.getActiveIndex(),
-          total: sessionMonitor.getSessionCount(),
-        });
-      }
-      break;
-    }
-
-    case 'dial_click': {
-      const active = sessionMonitor.getActiveSession();
-      if (active) {
-        acpClient.loadSession(active.id);
-      }
-      break;
-    }
-
-    case 'roller_rotate': {
-      currentModelIndex += msg.ticks > 0 ? 1 : -1;
-      if (currentModelIndex < 0) currentModelIndex = AVAILABLE_MODELS.length - 1;
-      if (currentModelIndex >= AVAILABLE_MODELS.length) currentModelIndex = 0;
-
-      const model = AVAILABLE_MODELS[currentModelIndex]!;
-      acpClient.setModel(model.id);
-      wsServer.broadcast({
-        type: 'model_changed',
-        modelId: model.id,
-        modelName: model.name,
-      });
-      break;
-    }
-
-    case 'cancel':
-      acpClient.cancelSession();
-      break;
-
-    case 'response':
-      acpClient.sendResponse(msg.value);
-      break;
-
-    case 'autopilot_toggle':
-      acpClient.toggleAutopilot();
-      break;
-  }
-});
 
 // --- Wire Kiro → Bridge → Plugin ---
 
@@ -374,18 +298,15 @@ httpServer.onStateChange((state) => {
     idleTimer = null;
   }
 
-  wsServer.broadcast({ type: 'state_change', state });
 });
 
 // Auto-idle timer — fallback if hook doesn't fire
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
 httpServer.onPrompt((text) => {
-  // Shorten long prompts from C# plugin (until plugin is rebuilt with short prompts)
-  const shortPrompt = shortenPrompt(text);
-  console.log('💬 Sending prompt to Kiro IDE:', shortPrompt);
+  console.log('💬 Sending prompt to Kiro IDE:', text);
   httpServer.setState('working');
-  shortcuts.sendToKiroChat(shortPrompt);
+  shortcuts.sendToKiroChat(text);
 
   // Reset any existing timer, set long fallback (2 min) in case hook never fires
   if (idleTimer) clearTimeout(idleTimer);
@@ -394,25 +315,6 @@ httpServer.onPrompt((text) => {
     console.log('⏱️ Auto-idle fallback (2min)');
   }, 120000);
 });
-
-function shortenPrompt(text: string): string {
-  const mapping: [RegExp, string][] = [
-    [/^Explain this code/i, 'explain this file'],
-    [/^Be honest and critical/i, 'criticize this code'],
-    [/^Simplify this code/i, 'simplify this code'],
-    [/^Document this code/i, 'document this code'],
-    [/^Find and fix the bug/i, 'find and fix the bug'],
-    [/^Optimize the performance/i, 'optimize this code'],
-    [/^Review this code/i, 'review this code'],
-    [/^Refactor this code/i, 'refactor this code'],
-    [/^Write comprehensive tests/i, 'write tests for this code'],
-  ];
-
-  for (const [pattern, short] of mapping) {
-    if (pattern.test(text)) return short;
-  }
-  return text;
-}
 
 httpServer.onSessionReset(() => {
   messageCount = 0;
@@ -498,8 +400,6 @@ httpServer.onCancel(() => {
     idleTimer = null;
   }
 
-  wsServer.broadcast({ type: 'state_change', state: KiroState.IDLE });
-
   void shortcuts.cancelKiroGeneration().catch((error: Error) => {
     console.error('❌ Failed to cancel Kiro IDE generation:', error.message);
   });
@@ -563,13 +463,25 @@ httpServer.onModelSwitch((ticks) => {
 
 acpClient.onNotification((notification) => {
   console.log('📡 ACP →', notification.type);
-  wsServer.broadcast(notification);
 });
 
 // --- Start everything ---
 
-await wsServer.start();
 await httpServer.start();
+
+// Publish the per-launch token (mode 0600) for local callers such as the
+// Kiro state hooks, and remove it on every shutdown path.
+writeTokenFile(bridgeToken);
+process.on('exit', () => removeTokenFile());
+process.on('SIGINT', () => {
+  removeTokenFile();
+  process.exit(0);
+});
+process.on('SIGTERM', () => {
+  removeTokenFile();
+  process.exit(0);
+});
+
 await acpClient.connect();
 
 // Disable macOS screenshot floating thumbnail (required for instant screen capture)
@@ -581,8 +493,7 @@ startAlwaysOnPoller();
 
 console.log('');
 console.log(`✅ MX Kiro Bridge ready!`);
-console.log(`   WebSocket: ws://localhost:${BRIDGE_PORT}`);
-console.log(`   HTTP (hooks): http://localhost:${BRIDGE_PORT + 1}`);
+console.log(`   Control port: http://127.0.0.1:${BRIDGE_HTTP_PORT} (localhost only, token required)`);
 console.log(`   ACP: ${acpClient.isConnected() ? '🟢 connected' : '🟡 offline mode'}`);
 console.log(`   Sessions: ${sessionMonitor.getSessionCount()} found`);
 console.log(`   📂 File-based state detection: ON (poll every ${FILE_POLL_INTERVAL_MS / 1000}s, idle after ${FILE_IDLE_TIMEOUT_MS / 1000}s)`);

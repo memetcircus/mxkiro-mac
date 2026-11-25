@@ -1,5 +1,10 @@
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { KiroState } from '@mxkiro/shared';
+import { checkRequest } from './auth.js';
+import { getPrompt, getSnippet } from './prompt-catalog.js';
+
+// Request bodies only ever carry a prompt id — anything larger is bogus.
+const MAX_BODY_BYTES = 8 * 1024;
 
 type StateChangeHandler = (state: KiroState) => void;
 type PromptHandler = (text: string) => void;
@@ -36,8 +41,11 @@ export class HttpServer {
   private mediaLimit: number = 100;
   private mediaBlocked: boolean = false;
 
-  constructor(port: number) {
+  private token: string;
+
+  constructor(port: number, token: string) {
     this.port = port;
+    this.token = token;
   }
 
   onStateChange(handler: StateChangeHandler): void {
@@ -142,14 +150,22 @@ export class HttpServer {
     this.modelSwitchHandler = handler;
   }
 
+
   async start(): Promise<void> {
     const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-      const url = new URL(req.url || '/', `http://localhost:${this.port}`);
+      // Token + Origin + Host guard before anything else.
+      const auth = checkRequest(req, this.token);
+      if (!auth.ok) {
+        this.sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+
+      const url = new URL(req.url || '/', `http://127.0.0.1:${this.port}`);
 
       // GET /health
       if (url.pathname === '/health') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
+        if (req.method !== 'GET') return this.methodNotAllowed(res);
+        this.sendJson(res, 200, {
           status: 'ok',
           state: this.currentState,
           messageCount: this.messageCount,
@@ -160,13 +176,14 @@ export class HttpServer {
           mediaRemaining: Math.max(0, this.mediaLimit - this.mediaCount),
           mediaBlocked: this.mediaBlocked,
           iphoneCameraListening: this.iPhoneCameraListeningGetter?.() ?? false,
-        }));
+        });
         return;
       }
 
-      // GET /state/:state — called by Kiro hooks
+      // POST /state/:state — called by Kiro hooks
       const stateMatch = url.pathname.match(/^\/state\/(.+)$/);
-      if (stateMatch && req.method === 'GET') {
+      if (stateMatch) {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         const stateValue = stateMatch[1] as string;
         const state = this.mapState(stateValue);
 
@@ -180,171 +197,240 @@ export class HttpServer {
           const caller = req.headers['user-agent'] || 'unknown';
           console.log(`🔔 /state/${stateValue} called${session ? ` (session: ${session})` : ''} (agent: ${caller})`);
           this.stateChangeHandler?.(state);
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: true, state: this.currentState }));
+          this.sendJson(res, 200, { ok: true, state: this.currentState });
         } else {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: `Unknown state: ${stateValue}` }));
+          this.sendJson(res, 400, { error: `Unknown state: ${stateValue}` });
         }
         return;
       }
 
-      // GET /prompt?text=... — called by C# plugin to send prompt to Kiro
-      if (url.pathname === '/prompt' && req.method === 'GET') {
-        const text = url.searchParams.get('text') || '';
-        console.log(`💬 Prompt received: "${text.substring(0, 50)}..."`);
-        this.promptHandler?.(text);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, prompt: text }));
+      // POST /prompt {"id":"explain"} — send a catalog prompt to Kiro
+      if (url.pathname === '/prompt') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
+        void this.handleCatalogRoute(req, res, url, 'prompt');
         return;
       }
 
-      // GET /session/navigate?ticks=N — session navigation
-      if (url.pathname === '/session/navigate' && req.method === 'GET') {
+      // POST /snippet {"id":"be-honest"} — paste text WITHOUT sending Enter
+      if (url.pathname === '/snippet') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
+        void this.handleCatalogRoute(req, res, url, 'snippet');
+        return;
+      }
+
+      // POST /session/navigate?ticks=N — session navigation
+      if (url.pathname === '/session/navigate') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         const ticks = parseInt(url.searchParams.get('ticks') || '0');
         console.log(`🔄 Session navigate: ${ticks}`);
         this.sessionNavigateHandler?.(ticks);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, ticks }));
+        this.sendJson(res, 200, { ok: true, ticks });
         return;
       }
 
-      // GET /model/switch?ticks=N — model switching
-      if (url.pathname === '/model/switch' && req.method === 'GET') {
+      // POST /model/switch?ticks=N — model switching
+      if (url.pathname === '/model/switch') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         const ticks = parseInt(url.searchParams.get('ticks') || '0');
         console.log(`🤖 Model switch: ${ticks}`);
         this.modelSwitchHandler?.(ticks);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, ticks }));
+        this.sendJson(res, 200, { ok: true, ticks });
         return;
       }
 
-      // GET /scroll?ticks=N — vertical scroll in Kiro IDE
-      if (url.pathname === '/scroll' && req.method === 'GET') {
+      // POST /scroll?ticks=N — vertical scroll in Kiro IDE
+      if (url.pathname === '/scroll') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         const ticks = parseInt(url.searchParams.get('ticks') || '0');
         this.scrollHandler?.(ticks);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, ticks }));
+        this.sendJson(res, 200, { ok: true, ticks });
         return;
       }
 
-      // GET /session/reset — reset message counter (new session started)
-      if (url.pathname === '/session/reset' && req.method === 'GET') {
+      // POST /session/reset — reset message counter (new session started)
+      if (url.pathname === '/session/reset') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         this.messageCount = 0;
         this.healthLevel = 'normal';
         this.sessionResetHandler?.();
         console.log('🔄 Session reset — counter cleared');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, messageCount: 0, healthLevel: 'normal' }));
+        this.sendJson(res, 200, { ok: true, messageCount: 0, healthLevel: 'normal' });
         return;
       }
 
-      // GET /session/new — reset counter + open new session in IDE
-      if (url.pathname === '/session/new' && req.method === 'GET') {
+      // POST /session/new — reset counter + open new session in IDE
+      if (url.pathname === '/session/new') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         this.messageCount = 0;
         this.healthLevel = 'normal';
         this.sessionResetHandler?.();
         this.newSessionHandler?.();
         console.log('🆕 New session — counter reset + IDE signal');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, messageCount: 0, healthLevel: 'normal' }));
+        this.sendJson(res, 200, { ok: true, messageCount: 0, healthLevel: 'normal' });
         return;
       }
 
-      // GET /cancel — stop Kiro and set state to idle
-      if (url.pathname === '/cancel' && req.method === 'GET') {
+      // POST /cancel — stop Kiro and set state to idle
+      if (url.pathname === '/cancel') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         this.currentState = 'idle';
         this.cancelHandler?.();
         console.log('🛑 Cancel — stopping Kiro');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, state: 'idle' }));
+        this.sendJson(res, 200, { ok: true, state: 'idle' });
         return;
       }
 
-      // GET /screenshot — capture screen area and paste into chat
-      if (url.pathname === '/screenshot' && req.method === 'GET') {
+      // POST /screenshot — capture screen area and paste into chat
+      if (url.pathname === '/screenshot') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         this.screenshotHandler?.();
         console.log('📸 Screenshot requested');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        this.sendJson(res, 200, { ok: true });
         return;
       }
 
-      // GET /inline-chat — open inline chat in editor
-      if (url.pathname === '/inline-chat' && req.method === 'GET') {
+      // POST /inline-chat — open inline chat in editor
+      if (url.pathname === '/inline-chat') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         this.inlineChatHandler?.();
         console.log('✏️ Inline chat requested');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        this.sendJson(res, 200, { ok: true });
         return;
       }
 
-      // GET /terminal-to-chat — send terminal output to Kiro chat
-      if (url.pathname === '/terminal-to-chat' && req.method === 'GET') {
+      // POST /terminal-to-chat — send terminal output to Kiro chat
+      if (url.pathname === '/terminal-to-chat') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         this.terminalToChatHandler?.();
         console.log('⌨️ Terminal to chat requested');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        this.sendJson(res, 200, { ok: true });
         return;
       }
 
-      // GET /screen-record — record screen and send frames to Kiro
-      if (url.pathname === '/screen-record' && req.method === 'GET') {
+      // POST /screen-record — record screen and send frames to Kiro
+      if (url.pathname === '/screen-record') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         this.screenRecordHandler?.();
         console.log('🎬 Screen record requested');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        this.sendJson(res, 200, { ok: true });
         return;
       }
 
-      // GET /ask-kiro — copy selected text and send to Kiro chat
-      if (url.pathname === '/ask-kiro' && req.method === 'GET') {
+      // POST /ask-kiro — copy selected text and send to Kiro chat
+      if (url.pathname === '/ask-kiro') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         this.askKiroHandler?.();
         console.log('❓ Ask Kiro requested');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        this.sendJson(res, 200, { ok: true });
         return;
       }
 
-      // GET /iphone-camera — start iPhone photo/video receiver
-      if (url.pathname === '/iphone-camera' && req.method === 'GET') {
+      // POST /iphone-camera — start iPhone photo/video receiver
+      if (url.pathname === '/iphone-camera') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         if (this.iPhoneCameraListeningGetter?.()) {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: false, error: 'already listening' }));
+          this.sendJson(res, 200, { ok: false, error: 'already listening' });
           return;
         }
         this.iPhoneCameraHandler?.();
         console.log('📱 iPhone camera requested');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, state: 'listening' }));
+        this.sendJson(res, 200, { ok: true, state: 'listening' });
         return;
       }
 
-      // GET /snippet?text=... — paste text into chat WITHOUT sending Enter
-      if (url.pathname === '/snippet' && req.method === 'GET') {
-        const text = url.searchParams.get('text') || '';
-        console.log(`📝 Snippet append: "${text.substring(0, 40)}"`);
-        this.snippetHandler?.(text);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, snippet: text }));
-        return;
-      }
-
-      // GET /struct — read chat input, restructure it via Kiro
-      if (url.pathname === '/struct' && req.method === 'GET') {
+      // POST /struct — read chat input, restructure it via Kiro
+      if (url.pathname === '/struct') {
+        if (req.method !== 'POST') return this.methodNotAllowed(res);
         console.log(`📐 Struct prompt requested`);
         this.structHandler?.();
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        this.sendJson(res, 200, { ok: true });
         return;
       }
 
       // 404
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Not found' }));
+      this.sendJson(res, 404, { error: 'Not found' });
     });
 
-    server.listen(this.port);
+    server.listen(this.port, '127.0.0.1');
+  }
+
+  // Resolve a prompt/snippet id through the catalog and hand the text to the
+  // registered handler. Free text from the caller is never accepted.
+  private async handleCatalogRoute(
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    kind: 'prompt' | 'snippet',
+  ): Promise<void> {
+    let body: Record<string, unknown> = {};
+    try {
+      body = await this.readJsonBody(req);
+    } catch (error: any) {
+      this.sendJson(res, 400, { error: error.message });
+      return;
+    }
+
+    const bodyId = typeof body.id === 'string' ? body.id : '';
+    const id = bodyId || url.searchParams.get('id') || '';
+    const text = kind === 'prompt' ? getPrompt(id) : getSnippet(id);
+
+    if (!text) {
+      console.warn(`⚠️ Unknown ${kind} id: "${id}"`);
+      this.sendJson(res, 400, { error: 'unknown prompt id' });
+      return;
+    }
+
+    if (kind === 'prompt') {
+      console.log(`💬 Prompt: ${id}`);
+      this.promptHandler?.(text);
+      this.sendJson(res, 200, { ok: true, id });
+    } else {
+      console.log(`📝 Snippet append: ${id}`);
+      this.snippetHandler?.(text);
+      this.sendJson(res, 200, { ok: true, id });
+    }
+  }
+
+  private readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+
+      req.on('data', (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) {
+          reject(new Error('body too large'));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf-8').trim();
+        if (!raw) {
+          resolve({});
+          return;
+        }
+        try {
+          const parsed = JSON.parse(raw);
+          resolve(parsed && typeof parsed === 'object' ? parsed : {});
+        } catch {
+          reject(new Error('invalid JSON body'));
+        }
+      });
+
+      req.on('error', () => reject(new Error('request read failed')));
+    });
+  }
+
+  private methodNotAllowed(res: ServerResponse): void {
+    this.sendJson(res, 405, { error: 'method not allowed' });
+  }
+
+  private sendJson(res: ServerResponse, status: number, payload: unknown): void {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(payload));
   }
 
   private mapState(value: string): KiroState | null {
