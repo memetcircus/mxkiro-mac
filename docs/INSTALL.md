@@ -22,6 +22,25 @@ Open Logi Options+ → your MX Creative Console → Actions tab → drag buttons
 
 **Done.** Bridge runs automatically whenever the plugin is loaded.
 
+## Upgrading from 1.6 or older
+
+A Bridge from 1.6 or earlier has no token and listens on every network interface. If it is still running it keeps port 9848, the 1.7 plugin refuses to adopt it (the plugin log says `Port 9848 is held by an unauthenticated Bridge`) and buttons stay dead. Stop the old Bridge once:
+
+```bash
+# Only if you ever ran scripts/install.sh — it installs a KeepAlive launch agent
+launchctl unload ~/Library/LaunchAgents/com.mxkiro.bridge.plist 2>/dev/null
+rm -f ~/Library/LaunchAgents/com.mxkiro.bridge.plist
+
+# Kill any leftover Bridge process
+pkill -f mxkiro-bridge
+
+# Both must print nothing
+lsof -nP -iTCP:9848 -sTCP:LISTEN
+lsof -nP -iTCP:9847 -sTCP:LISTEN
+```
+
+Restart Logi Options+ afterwards; the 1.7 Bridge starts itself on `127.0.0.1` only.
+
 ---
 
 ## Optional — iPhone Record

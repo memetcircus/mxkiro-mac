@@ -21,8 +21,12 @@
 - The upload receiver accepts exactly one upload at a secret path, closes after that upload or 60 seconds, refuses any other path, and checks the uploaded file's leading bytes against real image and video signatures (10 MB photo / 50 MB video cap).
 - A macOS notification states what is open, for how long, and that it accepts a single upload.
 
+**Upgrading from 1.6 or older**
+- A 1.6 Bridge answers `/health` without a token, so the plugin now recognises it as foreign: it neither adopts it nor spawns a second Bridge, and logs `Port 9848 is held by an unauthenticated Bridge (version 1.6 or older)`.
+- Stop the old Bridge once before using 1.7: `launchctl unload ~/Library/LaunchAgents/com.mxkiro.bridge.plist` (only if you ever ran `scripts/install.sh`), then `pkill -f mxkiro-bridge`. See the "Upgrading from 1.6 or older" section in the README and `docs/INSTALL.md`.
+
 ### Documentation
-- README and `docs/INSTALL.md` gained a "What this plugin exposes on your network" section.
+- README and `docs/INSTALL.md` gained a "What this plugin exposes on your network" section and an "Upgrading from 1.6 or older" section.
 - `docs/iphone-shortcut-setup.md` rewritten for the QR flow, including the typed 6-character token fallback.
 - Health-check snippets use the token-bearing `127.0.0.1` form.
 

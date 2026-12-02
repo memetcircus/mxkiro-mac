@@ -89,17 +89,34 @@ namespace Loupedeck.KiroMxConsolePlugin
                 // Check if bridge is already running (from a previous load or external start)
                 try
                 {
-                    using var probe = BridgeAuth.NewRequest(HttpMethod.Get, "/health");
+                    // Probe without the token: a hardened Bridge answers 401,
+                    // which is how we recognise one of ours.
+                    using var probe = BridgeAuth.NewProbeRequest("/health");
                     using var check = Http.SendAsync(probe).Result;
-                    if (check.IsSuccessStatusCode)
-                    {
-                        PluginLog.Info("Bridge already running, skipping spawn");
-                        return;
-                    }
                     if (check.StatusCode == HttpStatusCode.Unauthorized)
                     {
-                        BridgeAuth.AdoptTokenFromFile();
-                        PluginLog.Info("Bridge already running, adopted its token");
+                        if (BridgeAuth.AdoptTokenFromFile())
+                        {
+                            PluginLog.Info("Bridge already running, adopted its token");
+                        }
+                        else
+                        {
+                            PluginLog.Warning(
+                                "Bridge already running but its token could not be read from " +
+                                $"{BridgeAuth.TokenFilePath} — requests will be rejected until that Bridge is restarted");
+                        }
+                        return;
+                    }
+                    if (check.IsSuccessStatusCode)
+                    {
+                        // Anything that serves /health without a token is not a
+                        // 1.7 Bridge — most likely a pre-hardening helper still
+                        // bound to every network interface. Do not adopt it and
+                        // do not spawn a second Bridge onto a taken port.
+                        PluginLog.Error(
+                            "Port 9848 is held by an unauthenticated Bridge (version 1.6 or older). " +
+                            "Stop it first: launchctl unload ~/Library/LaunchAgents/com.mxkiro.bridge.plist; " +
+                            "pkill -f mxkiro-bridge — then reload the plugin.");
                         return;
                     }
                 }

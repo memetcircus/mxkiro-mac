@@ -78,6 +78,25 @@ Open Logi Options+ → your MX Creative Console → Actions tab → drag actions
 
 > Optional: iPhone Record needs `ffmpeg` (`brew install ffmpeg`) and a one-time iPhone Shortcut. See [iPhone Record Setup](#iphone-record-setup-optional).
 
+### Upgrading from 1.6 or older
+
+A Bridge from 1.6 or earlier listens on every network interface without a token, and it keeps port 9848 even after you install 1.7 — the new plugin then refuses to take it over and logs `Port 9848 is held by an unauthenticated Bridge`. Stop the old one once:
+
+```bash
+# Only if you ever ran scripts/install.sh — it installs a KeepAlive launch agent
+launchctl unload ~/Library/LaunchAgents/com.mxkiro.bridge.plist 2>/dev/null
+rm -f ~/Library/LaunchAgents/com.mxkiro.bridge.plist
+
+# Kill any leftover Bridge process
+pkill -f mxkiro-bridge
+
+# Nothing should be listening any more
+lsof -nP -iTCP:9848 -sTCP:LISTEN
+lsof -nP -iTCP:9847 -sTCP:LISTEN
+```
+
+Then reload the plugin (restart Logi Options+). The 1.7 Bridge starts itself, bound to `127.0.0.1` only.
+
 ### Prerequisites (.lplug4 install)
 
 - macOS

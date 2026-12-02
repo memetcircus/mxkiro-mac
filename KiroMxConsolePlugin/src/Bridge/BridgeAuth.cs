@@ -15,6 +15,12 @@ namespace Loupedeck.KiroMxConsolePlugin
         private const String BridgeBaseUrl = "http://127.0.0.1:9848";
         private const String TokenHeader = "X-Kirocan-Token";
         private static String _token;
+        /// <summary>
+        /// Where a running Bridge publishes its token.
+        /// </summary>
+        public static String TokenFilePath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".kiro-mx", "bridge-token");
         static BridgeAuth()
         {
             _token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
@@ -31,9 +37,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                var path = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                    ".kiro-mx", "bridge-token");
+                var path = TokenFilePath;
                 if (!File.Exists(path))
                 {
                     return false;
@@ -51,6 +55,15 @@ namespace Loupedeck.KiroMxConsolePlugin
                 PluginLog.Warning($"Could not adopt bridge token: {ex.Message}");
                 return false;
             }
+        }
+        /// <summary>
+        /// Builds a request without the token header. Used only to probe who
+        /// holds the control port: a hardened Bridge answers 401, anything that
+        /// answers 200 is not one of ours.
+        /// </summary>
+        public static HttpRequestMessage NewProbeRequest(String path)
+        {
+            return new HttpRequestMessage(HttpMethod.Get, BridgeBaseUrl + path);
         }
         /// <summary>
         /// Builds an authenticated request against the loopback control port.
