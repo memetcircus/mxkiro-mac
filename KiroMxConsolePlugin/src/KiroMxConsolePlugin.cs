@@ -158,6 +158,26 @@ namespace Loupedeck.KiroMxConsolePlugin
             {
                 using var request = BridgeAuth.NewRequest(HttpMethod.Get, "/health");
                 using var healthResponse = await Http.SendAsync(request);
+
+                if (!healthResponse.IsSuccessStatusCode)
+                {
+                    // A 401 means the Bridge restarted with a fresh token: take the
+                    // new one over so the next poll authenticates again.
+                    if (healthResponse.StatusCode == HttpStatusCode.Unauthorized)
+                    {
+                        BridgeAuth.AdoptTokenFromFile();
+                    }
+
+                    // Any non-200 health answer means we do not know the state —
+                    // treat it as offline instead of leaving the animation stuck.
+                    if (GhostAnimationManager.Instance.IsRunning)
+                    {
+                        GhostAnimationManager.Instance.Stop();
+                    }
+
+                    return;
+                }
+
                 var response = await healthResponse.Content.ReadAsStringAsync();
 
                 // Parse health data

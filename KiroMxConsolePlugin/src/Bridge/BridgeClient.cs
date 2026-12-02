@@ -1,8 +1,10 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
+    using System.Net;
     using System.Net.Http;
     using System.Threading.Tasks;
+
     /// <summary>
     /// Communicates with the MX Kiro Bridge Service via HTTP.
     /// Bridge handles Kiro ACP connection and state management.
@@ -12,9 +14,46 @@ namespace Loupedeck.KiroMxConsolePlugin
     public class BridgeClient
     {
         private static readonly HttpClient Http = new HttpClient();
+
         private String _currentState = "idle";
+
         public String CurrentState => this._currentState;
+
         public event Action<String> StateChanged;
+
+        /// <summary>
+        /// Sends an authenticated request and reports whether the Bridge accepted it.
+        /// A 401 means the Bridge restarted with a fresh token, so the token is
+        /// re-read from the token file and the request is retried once.
+        /// </summary>
+        private static async Task<Boolean> SendAsync(HttpMethod method, String path, String jsonBody, String what)
+        {
+            using var request = BridgeAuth.NewRequest(method, path, jsonBody);
+            using var response = await Http.SendAsync(request);
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized && BridgeAuth.AdoptTokenFromFile())
+            {
+                using var retry = BridgeAuth.NewRequest(method, path, jsonBody);
+                using var retryResponse = await Http.SendAsync(retry);
+                if (retryResponse.IsSuccessStatusCode)
+                {
+                    PluginLog.Info($"Bridge token refreshed, {what} accepted");
+                    return true;
+                }
+
+                PluginLog.Warning($"Bridge rejected {what} after token refresh: {(Int32)retryResponse.StatusCode}");
+                return false;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                PluginLog.Warning($"Bridge rejected {what}: {(Int32)response.StatusCode}");
+                return false;
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// Asks Bridge to send the prompt with this catalog id to Kiro.
         /// </summary>
@@ -22,8 +61,11 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                using var request = BridgeAuth.NewRequest(HttpMethod.Post, "/prompt", $"{{\"id\":\"{id}\"}}");
-                using var response = await Http.SendAsync(request);
+                if (!await SendAsync(HttpMethod.Post, "/prompt", $"{{\"id\":\"{id}\"}}", $"prompt {id}"))
+                {
+                    return;
+                }
+
                 this._currentState = "working";
                 this.StateChanged?.Invoke(this._currentState);
                 PluginLog.Info($"Sent prompt: {id}");
@@ -33,6 +75,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                 PluginLog.Warning($"Bridge not available: {ex.Message}");
             }
         }
+
         /// <summary>
         /// Asks Bridge to append the snippet with this catalog id to the chat input.
         /// </summary>
@@ -40,15 +83,17 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                using var request = BridgeAuth.NewRequest(HttpMethod.Post, "/snippet", $"{{\"id\":\"{id}\"}}");
-                using var response = await Http.SendAsync(request);
-                PluginLog.Info($"Sent snippet: {id}");
+                if (await SendAsync(HttpMethod.Post, "/snippet", $"{{\"id\":\"{id}\"}}", $"snippet {id}"))
+                {
+                    PluginLog.Info($"Sent snippet: {id}");
+                }
             }
             catch (Exception ex)
             {
                 PluginLog.Warning($"Bridge not available: {ex.Message}");
             }
         }
+
         /// <summary>
         /// Triggers a Bridge route that takes no arguments.
         /// </summary>
@@ -56,14 +101,14 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                using var request = BridgeAuth.NewRequest(HttpMethod.Post, path);
-                using var response = await Http.SendAsync(request);
+                await SendAsync(HttpMethod.Post, path, null, path);
             }
             catch (Exception ex)
             {
                 PluginLog.Warning($"Bridge not available: {ex.Message}");
             }
         }
+
         /// <summary>
         /// Sends a session navigation command.
         /// </summary>
@@ -71,15 +116,17 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                using var request = BridgeAuth.NewRequest(HttpMethod.Post, $"/session/navigate?ticks={ticks}");
-                using var response = await Http.SendAsync(request);
-                PluginLog.Info($"Session navigate: {ticks}");
+                if (await SendAsync(HttpMethod.Post, $"/session/navigate?ticks={ticks}", null, "session navigate"))
+                {
+                    PluginLog.Info($"Session navigate: {ticks}");
+                }
             }
             catch (Exception ex)
             {
                 PluginLog.Warning($"Bridge not available: {ex.Message}");
             }
         }
+
         /// <summary>
         /// Sends a model switch command.
         /// </summary>
@@ -87,15 +134,17 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                using var request = BridgeAuth.NewRequest(HttpMethod.Post, $"/model/switch?ticks={ticks}");
-                using var response = await Http.SendAsync(request);
-                PluginLog.Info($"Model switch: {ticks}");
+                if (await SendAsync(HttpMethod.Post, $"/model/switch?ticks={ticks}", null, "model switch"))
+                {
+                    PluginLog.Info($"Model switch: {ticks}");
+                }
             }
             catch (Exception ex)
             {
                 PluginLog.Warning($"Bridge not available: {ex.Message}");
             }
         }
+
         /// <summary>
         /// Polls the bridge for current state.
         /// </summary>
@@ -105,6 +154,16 @@ namespace Loupedeck.KiroMxConsolePlugin
             {
                 using var request = BridgeAuth.NewRequest(HttpMethod.Get, "/health");
                 using var response = await Http.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                {
+                    if (response.StatusCode == HttpStatusCode.Unauthorized)
+                    {
+                        BridgeAuth.AdoptTokenFromFile();
+                    }
+
+                    return "offline";
+                }
+
                 return await response.Content.ReadAsStringAsync();
             }
             catch
