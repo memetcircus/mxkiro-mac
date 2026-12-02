@@ -32,6 +32,7 @@
 - `packages/bridge/src/qr-setup.ts` (new) — one-time upload token, QR rendering, Preview presentation
 - `packages/bridge/src/ws-server.ts` (deleted) — WebSocket server removed
 - `packages/bridge/src/http-server.ts`, `index.ts`, `photo-receiver.ts`, `shortcut-executor.ts` — auth gate, POST-only routes, id-based prompts, one-time upload path, media validation
+- `packages/bridge/src/mcp-entry.ts`, `config-manager.ts` — the MCP state notifier now POSTs with the token from `~/.kiro-mx/bridge-token`; default config points at the loopback control port
 - `packages/shared/src/constants.ts`, `packages/bridge/package.json` — WebSocket constants dropped, `qrcode` dependency added
 - `KiroMxConsolePlugin/src/Bridge/BridgeAuth.cs` (new), `Bridge/BridgeClient.cs`, `KiroMxConsolePlugin.cs` — token generation and handover, POST requests with the token header
 - `KiroMxConsolePlugin/src/Actions/**` — every button sends its fixed prompt/snippet id

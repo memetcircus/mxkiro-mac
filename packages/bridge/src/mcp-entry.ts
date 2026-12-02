@@ -15,16 +15,23 @@
  * }
  */
 
+import { readFileSync } from 'node:fs';
 import { McpServer } from './mcp-server.js';
-import { BRIDGE_PORT } from '@mxkiro/shared';
+import { BRIDGE_HTTP_PORT } from '@mxkiro/shared';
+import { TOKEN_FILE_PATH } from './auth.js';
 
-const BRIDGE_HTTP_URL = `http://localhost:${BRIDGE_PORT + 1}`;
+const BRIDGE_HTTP_URL = `http://127.0.0.1:${BRIDGE_HTTP_PORT}`;
 
-// Bridge notifier — sends commands to Bridge via HTTP
+// Bridge notifier — sends commands to Bridge via the token-guarded control
+// port. The token rotates per Bridge launch, so it is read on every call.
 async function notifyBridge(msg: any): Promise<void> {
   try {
     const state = msg.state || msg.animation || 'notification';
-    await fetch(`${BRIDGE_HTTP_URL}/state/${state}`);
+    const token = readFileSync(TOKEN_FILE_PATH, 'utf8').trim();
+    await fetch(`${BRIDGE_HTTP_URL}/state/${state}`, {
+      method: 'POST',
+      headers: { 'X-Kirocan-Token': token },
+    });
   } catch {
     // Bridge might not be running — that's ok for MCP startup
   }

@@ -1,10 +1,8 @@
 // --- Bridge Service ---
 
-export const BRIDGE_PORT = 9847;
+// Loopback-only control port. The WebSocket port and its URL constants are
+// gone with the WebSocket server itself.
 export const BRIDGE_HTTP_PORT = 9848;
-export const BRIDGE_HOST = 'localhost';
-export const BRIDGE_WS_URL = `ws://${BRIDGE_HOST}:${BRIDGE_PORT}`;
-export const BRIDGE_HTTP_URL = `http://${BRIDGE_HOST}:${BRIDGE_PORT}`;
 
 // --- LCD Grid ---
 

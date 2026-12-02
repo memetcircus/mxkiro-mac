@@ -29,7 +29,7 @@ const CONFIG_DIR = join(homedir(), '.kiro-mx');
 const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 
 const DEFAULT_CONFIG: MxKiroConfig = {
-  bridge: { port: 9847, host: 'localhost' },
+  bridge: { port: 9848, host: '127.0.0.1' },
   pages: [
     {
       name: 'Prompts',
