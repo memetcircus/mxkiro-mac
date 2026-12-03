@@ -64,7 +64,7 @@ Download `Kirocan-for-Mac.lplug4` from [Releases](https://github.com/memetcircus
 
 **Step 2 — Allow macOS permissions**
 
-On first button press, macOS asks for permissions for `node`. **Click "Allow"** — this enables keyboard simulation and screenshot capture.
+On first button press, macOS asks for permissions. **Click "Allow"** — this enables keyboard simulation and screen capture. The Bridge runs inside Logi Plugin Service, so the prompts and the Privacy & Security entries name **Logi Options+ / LogiPluginService**; a Bridge started by hand for development shows up as `node` instead.
 
 <p align="center">
   <img src="assets/node_permission.png" alt="Allow node to control System Events" width="400">
@@ -211,7 +211,7 @@ curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:98
 
 | Issue | Solution |
 |-------|----------|
-| "node" in macOS Privacy settings | This is the Kirocan Bridge service. It needs Accessibility and Screen Recording permissions to send keystrokes and capture screenshots. |
+| Permission prompts name Logi Options+ | The Bridge runs inside Logi Plugin Service, so its Accessibility and Screen Recording permissions are granted to **Logi Options+ / LogiPluginService**. Screen Record produces no frames until Screen Recording is enabled there. |
 | Bridge not responding | Check: `curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:9848/health`. If offline, restart Logi (the plugin auto-spawns the Bridge on load): `pkill -f LogiPluginService; sleep 4; open -a logioptionsplus` |
 | Plugin not loading | Restart Logi: `pkill -f LogiPluginService; sleep 4; open -a logioptionsplus` |
 | Non-ASCII characters garbled | Known Kiro/Electron clipboard bug when copying FROM Kiro chat. Non-English characters (ö, ü, ñ, é, etc.) get corrupted. Works fine when copying from other apps (browser, Notes, VS Code). |
@@ -222,7 +222,7 @@ The iPhone Record button lets you capture video from your iPhone and have frames
 
 **How it works:** press the iPhone Record button → a QR code opens in Preview on your Mac → scan it with the iPhone camera → the "Kiro Record" Shortcut runs with the one-time upload URL as its input → record → frames land in Kiro chat.
 
-**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/6d4746a14dff4891ab53c132bbef0607) → Open on iPhone.
+**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/35e72104496f401d8c7d1aeef93135d8) → Open on iPhone.
 
 > Keep the name exactly **Kiro Record**. The QR code's deep link finds the Shortcut by name, so an existing Shortcut with that name will make iOS import this one as "Kiro Record 1" and the scan will keep launching the old one.
 
@@ -233,16 +233,22 @@ The iPhone Record button lets you capture video from your iPhone and have frames
 **Manual Shortcut setup:**
 
 1. Open **Shortcuts** app on iPhone
-2. Create a new Shortcut named "Kiro Record" and turn on "Accept Shortcut Input" (Text)
+2. Create a new Shortcut named "Kiro Record". In its details set **Receive** to **Text** from **Share Sheet**
 3. Add these actions:
-   - **Record Video** (back camera, ~5 seconds)
-   - **Get Contents of URL**: URL = **Shortcut Input**, Method: POST, Body: File (video)
-   - **Show Notification**: "Sent to Kiro!"
+   - **Get text from** → `Shortcut Input`
+   - **Take video with** back camera (~5 seconds)
+   - **Get Contents of URL**: URL = the `Text` variable, Method: POST, Request Body: File, File = `Video`
+   - **Get** `Value` for `ok` in `Contents of URL`
+   - **If** `Dictionary Value` has any value → **Show Notification** "📱 Sent to Kiro!"
+   - **Otherwise** → **Show Notification** "⚠️ Upload failed" plus `Contents of URL`
 4. Add Shortcut to Home Screen widget or Action Button for quick access
+
+The `ok` check is what makes failures visible: an unconditional notification claims success even when
+the upload returned 404 or 415.
 
 **Network:** iPhone and Mac must be on the same Wi-Fi network. The upload URL is single-use, so you scan the QR code each time you capture.
 
-**First use:** Allow incoming connections for `node` when macOS firewall dialog appears.
+**First use:** Allow incoming connections for `mxkiro-bridge` when the macOS firewall dialog appears.
 
 See `docs/iphone-shortcut-setup.md` for detailed instructions.
 

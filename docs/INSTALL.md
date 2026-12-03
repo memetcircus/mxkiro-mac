@@ -72,7 +72,7 @@ Should return `{"status":"ok",...}`
 | Issue | Solution |
 |-------|----------|
 | Buttons do nothing | Check if Bridge is running: `curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:9848/health`. If not, restart Logi Options+. |
-| "node" permission dialog | Click "Allow" — needed for keyboard automation |
+| Permission dialog for Logi Options+ | Click "Allow" — needed for keyboard automation. Screen Record also needs Screen Recording enabled for Logi Options+ in Privacy & Security |
 | iPhone Record timeout | Ensure iPhone and Mac on same Wi-Fi. Check hostname in Shortcut URL. |
 
 ## Support

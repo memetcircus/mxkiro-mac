@@ -24,7 +24,7 @@ Because the URL is single-use, you scan the QR code again for every capture. You
 
 ## Step 1: Create the "Kiro Record" Shortcut
 
-**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/6d4746a14dff4891ab53c132bbef0607)
+**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/35e72104496f401d8c7d1aeef93135d8)
 
 > Keep the name exactly **Kiro Record**. The QR code encodes a deep link that finds the Shortcut by
 > name, so if you already have a Shortcut with that name, iOS will import this one as "Kiro Record 1"
@@ -92,14 +92,14 @@ Optional, for the typed-token fallback and for re-running the Shortcut:
 
 The first time the upload receiver starts, macOS may ask:
 
-> "Do you want the application 'node' to accept incoming network connections?"
+> "Do you want the application 'mxkiro-bridge' to accept incoming network connections?"
 
 Click **Allow**. This permits your iPhone to reach the receiver on port 9849 while it is open.
 
 If you accidentally clicked "Deny":
 
 1. Open System Settings → Network → Firewall → Options
-2. Find "node" in the list and set it to "Allow incoming connections"
+2. Find "mxkiro-bridge" in the list and set it to "Allow incoming connections"
 
 ## What the receiver accepts
 
@@ -128,7 +128,7 @@ If you accidentally clicked "Deny":
 
 ### Media doesn't appear in Kiro
 - Make sure Kiro IDE is running
-- Check System Settings → Privacy & Security → Accessibility includes the Bridge ("node")
+- Check System Settings → Privacy & Security → Accessibility includes **Logi Options+ / LogiPluginService**, which is the process the Bridge runs inside
 - Try pressing the button again
 
 ### Video frames missing
