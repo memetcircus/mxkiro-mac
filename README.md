@@ -152,9 +152,11 @@ These buttons carry no ghost tile, so the order is free — this is the recommen
 | Row 2 | Terminal to Chat | Screen Record | Understand Workspace |
 | Row 3 | iPhone Camera | Start Spec | Git Commit |
 
-**Ask Kiro** is a tenth utility action, left out of the default layout: it sends the current editor
-selection to the chat, so it does nothing unless text is selected first. Swap it in for any button
-above if that fits how you work.
+**Ask Kiro** is a tenth utility action, deliberately left off this page. It sends the current
+selection to the chat, so it is useful from any app, not just Kiro — and the console leaves the Kiro
+application profile the moment you focus another app such as Chrome. Assign it on your Logi **default
+profile** instead, where it stays reachable while you are outside Kiro. It needs a selection: with
+nothing selected, pressing it does nothing.
 
 > In Logi Options+ the iPhone Record feature appears as the action **iPhone Camera**, and some labels
 > are shortened on the key itself (Struct Prompt shows as "Struct").
