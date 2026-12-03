@@ -420,7 +420,7 @@ delay 0.3
     const intervalMs = isLong ? 800 : 500;
     const maxWidth = 1280;
 
-    const { existsSync, mkdirSync, readdirSync, rmSync } = await import('node:fs');
+    const { mkdirSync, rmSync, statSync } = await import('node:fs');
 
     if (existsSync(framesDir)) {
       rmSync(framesDir, { recursive: true });
@@ -433,6 +433,9 @@ delay 0.3
     exec(`osascript -e 'display notification "Recording ${frameCount} frames..." with title "🎬 Started"'`);
 
     // Phase 1: Capture all frames as fast as possible (PNG only)
+    const capturedPngs: string[] = [];
+    let captureFailure = '';
+
     for (let i = 1; i <= frameCount; i++) {
       if (i > 1) {
         await new Promise(r => setTimeout(r, intervalMs));
@@ -440,37 +443,71 @@ delay 0.3
 
       const framePng = `${framesDir}/frame-${String(i).padStart(2, '0')}.png`;
 
-      // Capture full screen silently
-      await new Promise<void>((resolve) => {
-        exec(`/usr/sbin/screencapture -x "${framePng}"`, { env: { ...process.env, PATH: '/usr/sbin:/usr/bin:/bin:/usr/local/bin:' + (process.env.PATH || '') } }, () => resolve());
+      // Capture full screen silently. screencapture reports a denied Screen
+      // Recording permission by writing no file, so the exit status alone is
+      // not enough — the file has to be there and be non-empty.
+      const captureError = await new Promise<string>((resolve) => {
+        exec(`/usr/sbin/screencapture -x "${framePng}"`, { env: { ...process.env, PATH: '/usr/sbin:/usr/bin:/bin:/usr/local/bin:' + (process.env.PATH || '') } }, (error, _stdout, stderr) => {
+          const message = (stderr || '').trim() || error?.message || '';
+          if (error) resolve(message || `screencapture exited with an error`);
+          else if (!existsSync(framePng) || statSync(framePng).size === 0) resolve(message || 'screencapture wrote no image');
+          else resolve('');
+        });
       });
+
+      if (captureError) {
+        if (!captureFailure) captureFailure = captureError;
+        console.error(`❌ Screen record: frame ${i} capture failed — ${captureError}`);
+        continue;
+      }
+
+      capturedPngs.push(framePng);
     }
 
-    console.log(`🎬 All ${frameCount} frames captured, resizing...`);
+    if (capturedPngs.length === 0) {
+      // The usual cause is the macOS Screen Recording permission: the Bridge
+      // runs as a child of Logi Plugin Service, so the grant has to be on Logi
+      // Options+, not on a terminal. Name the real error too — a zero-frame
+      // recording must explain itself instead of claiming "0 frames sent".
+      const reason = captureFailure || 'screencapture produced no image';
+      console.error(`❌ Screen record captured 0 of ${frameCount} frames — ${reason}`);
+      void this.showNotification(
+        '🎬 Screen Record Failed',
+        `No frames captured: ${reason}. Most likely Logi Options+ lacks Screen Recording permission — grant it in System Settings > Privacy & Security > Screen & System Audio Recording, then restart Logi Options+.`,
+        true,
+      );
+      try { rmSync(framesDir, { recursive: true }); } catch {}
+      throw new Error(`screen record captured 0 of ${frameCount} frames — ${reason}`);
+    }
 
-    // Phase 2: Resize and convert to JPEG (no time pressure)
-    for (let i = 1; i <= frameCount; i++) {
-      const framePng = `${framesDir}/frame-${String(i).padStart(2, '0')}.png`;
-      const frameJpg = `${framesDir}/frame-${String(i).padStart(2, '0')}.jpg`;
+    console.log(`🎬 Captured ${capturedPngs.length}/${frameCount} frames, resizing...`);
+
+    // Phase 2: Resize and convert to JPEG (no time pressure).
+    // If sips fails, keep the original PNG rather than losing the frame —
+    // same fallback screenshotToChat uses.
+    const frames: string[] = [];
+
+    for (const framePng of capturedPngs) {
+      const frameJpg = framePng.replace(/\.png$/, '.jpg');
 
       await new Promise<void>((resolve) => {
         exec(`sips --resampleWidth ${maxWidth} --setProperty format jpeg --setProperty formatOptions 70 "${framePng}" --out "${frameJpg}"`, () => resolve());
       });
 
-      // Remove the large PNG
-      try { rmSync(framePng); } catch {}
+      if (existsSync(frameJpg) && statSync(frameJpg).size > 0) {
+        frames.push(frameJpg);
+        // Remove the large PNG
+        try { rmSync(framePng); } catch {}
+      } else {
+        console.warn(`⚠️ Screen record: sips could not convert ${framePng}, sending the PNG instead`);
+        frames.push(framePng);
+      }
     }
-
-    // Get frame files
-    const frames = readdirSync(framesDir)
-      .filter(f => f.endsWith('.jpg'))
-      .sort()
-      .map(f => `${framesDir}/${f}`);
 
     console.log(`🎬 Captured ${frames.length} frames, sending to Kiro...`);
 
     // Show completion notification
-    exec(`osascript -e 'display notification "Sending ${frames.length} frames to Kiro..." with title "🎬 Recording Complete"'`);
+    void this.showNotification('🎬 Recording Complete', `Sending ${frames.length} frames to Kiro...`, false);
 
     // Paste frames one by one into Kiro chat
     // Extra activation and delay to ensure Kiro is truly focused

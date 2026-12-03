@@ -12,6 +12,8 @@ On first button press, macOS will ask "node wants access" → **Click "Allow"**.
 - **Accessibility** (for keyboard shortcuts)
 - **Screen Recording** (for screenshots)
 
+**Screen Record** captures the screen from the Bridge itself, and macOS credits that to the app that launched it. If Screen Record reports that no frames were captured, open **System Settings → Privacy & Security → Screen & System Audio Recording**, enable **Logi Options+**, and restart Logi Options+.
+
 <p align="center">
   <img src="../assets/node_permission.png" alt="Allow node to control System Events" width="400">
 </p>

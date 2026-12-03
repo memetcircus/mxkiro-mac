@@ -1,4 +1,5 @@
 import { BRIDGE_HTTP_PORT, AVAILABLE_MODELS, HealthLevel, KiroState } from '@mxkiro/shared';
+import { installFileLogger } from './logger.js';
 import { HttpServer } from './http-server.js';
 import { resolveToken, writeTokenFile, removeTokenFile } from './auth.js';
 import { AcpClient } from './acp-client.js';
@@ -9,6 +10,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
+
+installFileLogger();
 
 console.log('🌉 MX Kiro Bridge starting...');
 
