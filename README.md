@@ -222,9 +222,9 @@ The iPhone Record button lets you capture video from your iPhone and have frames
 
 **How it works:** press the iPhone Record button → a QR code opens in Preview on your Mac → scan it with the iPhone camera → the "Kiro Record" Shortcut runs with the one-time upload URL as its input → record → frames land in Kiro chat.
 
-**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/77cf9e0d6118431d99fcb7f955b2cc55) → Open on iPhone.
+**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/6d4746a14dff4891ab53c132bbef0607) → Open on iPhone.
 
-> The iCloud link above still points at the pre-v1.7 Shortcut, which posts to a hardcoded Mac hostname and ignores the one-time URL from the QR code. Until it is re-published, build the Shortcut with the manual steps below so it takes its URL from **Shortcut Input**.
+> Keep the name exactly **Kiro Record**. The QR code's deep link finds the Shortcut by name, so an existing Shortcut with that name will make iOS import this one as "Kiro Record 1" and the scan will keep launching the old one.
 
 <p align="center">
   <img src="assets/Kiro_Record_Shortcut.png" alt="Kiro Record Shortcut configuration" width="300">

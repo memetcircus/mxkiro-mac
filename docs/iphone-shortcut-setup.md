@@ -24,29 +24,43 @@ Because the URL is single-use, you scan the QR code again for every capture. You
 
 ## Step 1: Create the "Kiro Record" Shortcut
 
-**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/77cf9e0d6118431d99fcb7f955b2cc55)
+**Quick install:** [Download "Kiro Record" Shortcut](https://www.icloud.com/shortcuts/6d4746a14dff4891ab53c132bbef0607)
 
-> Maintainer note: the iCloud link above still points at the pre-v1.7 Shortcut with a hardcoded Mac hostname. It must be re-published with the Shortcut-Input version described below before this link is handed to users.
+> Keep the name exactly **Kiro Record**. The QR code encodes a deep link that finds the Shortcut by
+> name, so if you already have a Shortcut with that name, iOS will import this one as "Kiro Record 1"
+> and the QR scan will keep launching your old one. Rename or delete the old copy first.
 
 <p align="center">
   <img src="../assets/Kiro_Record_Shortcut.png" alt="Kiro Record Shortcut configuration" width="300">
 </p>
 
-**Or create it manually.** Open the **Shortcuts** app on your iPhone, create a Shortcut named exactly **"Kiro Record"**, and in its details turn on **Accept Shortcut Input** with type **Text**.
+**Or create it manually.** Open the **Shortcuts** app on your iPhone and create a Shortcut named
+exactly **"Kiro Record"**. In its details (the `⌄` next to the name), set **Receive** to **Text**
+from **Share Sheet**, and for "If there's no input" choose **Stop and Respond** with a message such
+as "No extracted url".
 
 ### Actions (in order):
 
-1. **Record Video** (or **Take Photo** if you only want stills)
-   - Camera: Back
+1. **Get text from** → `Shortcut Input`
+2. **Take video with** Back camera (or **Take Photo** if you only want stills)
    - Show Camera Preview: ON
-2. *(photo only, optional)* **Resize Image** → Width `1280`, then **Convert Image** → JPEG, Quality 80%
+   - *(photo only, optional)* **Resize Image** → Width `1280`, then **Convert Image** → JPEG, Quality 80%
 3. **Get Contents of URL**
-   - URL: **Shortcut Input** (tap the URL field and pick the `Shortcut Input` variable — do not type a host or path)
-   - Method: POST
-   - Request Body: File
-   - File: *(the recorded video / converted image)*
-4. **Show Notification** *(optional)*
-   - Body: "📱 Sent to Kiro!"
+   - URL: the `Text` variable from step 1 — do not type a host or path
+   - Method: **POST**
+   - Request Body: **File**
+   - File: the `Video` variable from step 2 (or the converted image)
+4. **Get** `Value` **for** `ok` **in** `Contents of URL`
+5. **If** `Dictionary Value` **has any value**
+   - **Show Notification** → "📱 Sent to Kiro!"
+6. **Otherwise**
+   - **Show Notification** → "⚠️ Upload failed — press the button again." plus `Contents of URL`
+7. **End If**
+
+Steps 4-6 are what makes a failure visible. A plain unconditional notification reports success even
+when the upload returned 404 or 415, because the notification action does not look at the response.
+On success the Bridge answers JSON such as `{"type":"video","size":8028489,"ok":true}`; on failure
+the body is not JSON, so `ok` has no value and the Otherwise branch shows the real response.
 
 The name must match "Kiro Record" — the QR code encodes a `shortcuts://run-shortcut?name=Kiro%20Record&input=text:<url>` deep link, and iOS matches the Shortcut by name.
 
