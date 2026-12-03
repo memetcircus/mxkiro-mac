@@ -149,11 +149,12 @@ These buttons carry no ghost tile, so the order is free — this is the recommen
 | | Col 1 | Col 2 | Col 3 |
 |---|-------|-------|-------|
 | Row 1 | New Session | Struct Prompt | Inline Chat |
-| Row 2 | Terminal to Chat | Screen Record | Ask Kiro |
+| Row 2 | Terminal to Chat | Screen Record | Understand Workspace |
 | Row 3 | iPhone Camera | Start Spec | Git Commit |
 
-**Understand Workspace** is a tenth utility action that does not fit the 9 keys. Swap it in for any
-button above if you prefer it.
+**Ask Kiro** is a tenth utility action, left out of the default layout: it sends the current editor
+selection to the chat, so it does nothing unless text is selected first. Swap it in for any button
+above if that fits how you work.
 
 > In Logi Options+ the iPhone Record feature appears as the action **iPhone Camera**, and some labels
 > are shortened on the key itself (Struct Prompt shows as "Struct").
