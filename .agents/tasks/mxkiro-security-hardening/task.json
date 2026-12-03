@@ -1,7 +1,0 @@
-{
-  "task_id": "task-mxkiro-security-hardening",
-  "task_description": "Implement the security hardening Logitech Marketplace requires before the Kirocan plugin can be resubmitted: bind the Bridge control port to 127.0.0.1 behind a per-launch token with Origin/Host rejection and POST-only state changes, replace the free-text /prompt endpoint with fixed prompt ids owned by the Bridge, remove the WebSocket server entirely, harden the iPhone upload receiver with a one-time tokenized URL delivered as a desktop QR code plus media validation, keep the Kiro state hooks authenticating through a 0600 token file, and ship it as v1.7 with a new marketplace submission doc. Everything that works today must keep working and installation stays zero-setup.",
-  "status": "pending",
-  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004"],
-  "blocked_reason": null
-}

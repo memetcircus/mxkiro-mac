@@ -17,3 +17,6 @@ docs/marketplace-v1.4-submission.md
 docs/marketplace-v1.5-submission.md
 docs/marketplace-v1.6-submission.md
 docs/marketplace-v1.7-submission.md
+
+# Workflow run artifacts (plans, reviews, reports) stay local
+.agents/
