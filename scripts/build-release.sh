@@ -37,6 +37,20 @@ if ! command -v logiplugintool &>/dev/null; then
   fi
 fi
 
+# ─── Step 0: Build workspace packages the Bridge imports ───
+# @mxkiro/shared resolves through its "main": "dist/index.js". bun inlines whatever
+# dist holds at compile time, so a stale dist silently ships wrong constants — a stale
+# BRIDGE_HTTP_PORT once made the packaged Bridge bind a random port instead of 9848.
+echo "🔨 Building @mxkiro/shared..."
+cd "$PROJECT_DIR"
+npm run build --workspace @mxkiro/shared
+
+if ! grep -q "BRIDGE_HTTP_PORT" "$PROJECT_DIR/packages/shared/dist/constants.js"; then
+  echo "❌ packages/shared/dist is missing BRIDGE_HTTP_PORT — the shared build did not run"
+  exit 1
+fi
+echo "   ✅ shared/dist carries the current constants"
+
 # ─── Step 1: Compile Bridge binary ───
 echo "🔨 Compiling Bridge binary with bun..."
 cd "$BRIDGE_DIR"
