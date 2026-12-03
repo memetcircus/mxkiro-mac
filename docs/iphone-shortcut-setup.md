@@ -31,7 +31,8 @@ Because the URL is single-use, you scan the QR code again for every capture. You
 > and the QR scan will keep launching your old one. Rename or delete the old copy first.
 
 <p align="center">
-  <img src="../assets/Kiro_Record_Shortcut.png" alt="Kiro Record Shortcut configuration" width="300">
+  <img src="../assets/Shortcut-1.png" alt="Kiro Record Shortcut, first half" width="280">
+  <img src="../assets/Shortcut-2.png" alt="Kiro Record Shortcut, second half" width="280">
 </p>
 
 **Or create it manually.** Open the **Shortcuts** app on your iPhone and create a Shortcut named

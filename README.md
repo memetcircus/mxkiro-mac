@@ -227,7 +227,8 @@ The iPhone Record button lets you capture video from your iPhone and have frames
 > Keep the name exactly **Kiro Record**. The QR code's deep link finds the Shortcut by name, so an existing Shortcut with that name will make iOS import this one as "Kiro Record 1" and the scan will keep launching the old one.
 
 <p align="center">
-  <img src="assets/Kiro_Record_Shortcut.png" alt="Kiro Record Shortcut configuration" width="300">
+  <img src="assets/Shortcut-1.png" alt="Kiro Record Shortcut, first half" width="280">
+  <img src="assets/Shortcut-2.png" alt="Kiro Record Shortcut, second half" width="280">
 </p>
 
 **Manual Shortcut setup:**
