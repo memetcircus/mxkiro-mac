@@ -25,6 +25,21 @@
 - A 1.6 Bridge answers `/health` without a token, so the plugin now recognises it as foreign: it neither adopts it nor spawns a second Bridge, and logs `Port 9848 is held by an unauthenticated Bridge (version 1.6 or older)`.
 - Stop the old Bridge once before using 1.7: `launchctl unload ~/Library/LaunchAgents/com.mxkiro.bridge.plist` (only if you ever ran `scripts/install.sh`), then `pkill -f mxkiro-bridge`. See the "Upgrading from 1.6 or older" section in the README and `docs/INSTALL.md`.
 
+### Fixed
+**Prompt buttons now attach the file you are looking at**
+- Criticize, Refactor, Write Tests, Explain, Fix Bug, Optimize, Review, Document and Simplify prepend a `#[[file:<path>]]` reference for the active editor file, read from Kiro's window through the accessibility API. Kiro 1.6 only attaches a file by itself when text is selected, so these prompts previously reached the agent with no file context at all.
+- With no saved file open the button sends nothing and shows a notification instead of a context-free prompt. `Git Commit`, `Understand Workspace`, `Start Spec` and `Go!` are not file-scoped and are unchanged, and snippet buttons still only append to what you are composing.
+
+**Screen Record reports its failures**
+- A capture that produced nothing used to report "Sending 0 frames to Kiro" with no reason. The underlying cause is a missing macOS Screen Recording permission for Logi Options+, which the Bridge now names, along with the System Settings path to fix it.
+- The Bridge mirrors its output to `~/.kiro-mx/bridge.log` (rotating at 1 MB). Running inside Logi Plugin Service, it previously had nowhere to log, so no user-reported Bridge fault could be diagnosed.
+
+**iPhone video frames keep their orientation**
+- The portrait-to-landscape transpose is gone. ffmpeg already honours the rotation metadata an iPhone writes, so transposing again put the frames on their side.
+
+### Build
+- `scripts/build-release.sh` builds `@mxkiro/shared` before compiling the Bridge and fails if the built constants are stale. A `dist` left over from August once shipped a Bridge that bound a random port instead of 9848, which `logiplugintool verify` cannot detect.
+
 ### Documentation
 - README and `docs/INSTALL.md` gained a "What this plugin exposes on your network" section and an "Upgrading from 1.6 or older" section.
 - `docs/iphone-shortcut-setup.md` rewritten for the QR flow, including the typed 6-character token fallback.
