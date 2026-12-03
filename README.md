@@ -142,16 +142,21 @@ Buttons must be assigned in this exact order for ghost animation tiles to align 
 | Row 2 | Show Options (tile 3) | Explain Why (tile 4) | Stop (tile 5) |
 | Row 3 | Keep Short (tile 6) | No Tests (tile 7) | Go! (tile 8) |
 
-**Page 2 — Utility Controls (no animation):**
-- New Session
-- Struct Prompt
-- Inline Chat
-- Terminal → Chat
-- Screen Record
-- Ask Kiro
-- iPhone Record
-- Start Spec
-- Git Commit
+**Page 2 — Utility Controls (9 buttons, no animation):**
+
+These buttons carry no ghost tile, so the order is free — this is the recommended grouping:
+
+| | Col 1 | Col 2 | Col 3 |
+|---|-------|-------|-------|
+| Row 1 | New Session | Struct Prompt | Inline Chat |
+| Row 2 | Terminal to Chat | Screen Record | Ask Kiro |
+| Row 3 | iPhone Camera | Start Spec | Git Commit |
+
+**Understand Workspace** is a tenth utility action that does not fit the 9 keys. Swap it in for any
+button above if you prefer it.
+
+> In Logi Options+ the iPhone Record feature appears as the action **iPhone Camera**, and some labels
+> are shortened on the key itself (Struct Prompt shows as "Struct").
 
 **Page 3 — Prompt Commands (9 buttons, animated):**
 
