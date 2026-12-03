@@ -1,6 +1,7 @@
 import { exec, spawn } from 'node:child_process';
 import { platform } from 'node:os';
 import { unlinkSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, PhotoReceiver } from './photo-receiver.js';
 import {
   buildQrPayload,
@@ -12,6 +13,23 @@ import {
   scheduleQrCleanup,
   writeQrPng,
 } from './qr-setup.js';
+
+/** Bundle id of the Kiro IDE application. */
+const KIRO_BUNDLE_ID = 'dev.kiro.desktop';
+
+/** Longest path accepted into a `#[[file:...]]` reference. */
+export const MAX_FILE_REFERENCE_PATH_LENGTH = 4096;
+
+/**
+ * Build Kiro's own file context reference for an absolute path, or null when the
+ * path cannot be trusted. Rejects relative paths, absurd lengths, control
+ * characters and any `]]` that would close the reference early.
+ */
+export function fileContextReference(path: string): string | null {
+  if (!path.startsWith('/') || path.length > MAX_FILE_REFERENCE_PATH_LENGTH) return null;
+  if (/[\u0000-\u001f\u007f]/.test(path) || path.includes(']]')) return null;
+  return `#[[file:${path}]]`;
+}
 
 /**
  * Executes keyboard shortcuts and sends prompts to Kiro IDE.
@@ -71,6 +89,134 @@ end tell
         }
       });
     });
+  }
+
+  /**
+   * Absolute path of the file in Kiro's active editor, or null when there is no
+   * Kiro window, no document, or an unsaved buffer. Reads the front window's
+   * `AXDocument` accessibility attribute; never activates Kiro.
+   */
+  async activeKiroFilePath(): Promise<string | null> {
+    if (platform() !== 'darwin') return null;
+
+    const script = `
+function run() {
+  var se = Application('System Events');
+  var procs = se.processes.whose({ bundleIdentifier: '${KIRO_BUNDLE_ID}' });
+  if (procs.length === 0) return '';
+  var windows = procs[0].windows;
+  if (windows.length === 0) return '';
+  try {
+    var value = windows[0].attributes.byName('AXDocument').value();
+    return value ? String(value) : '';
+  } catch (e) { return ''; }
+}
+    `.trim();
+
+    const url = await new Promise<string>((resolve) => {
+      exec(`osascript -l JavaScript -e '${script.replace(/'/g, "'\\''")}'`, { timeout: 5000 }, (error, stdout) => {
+        if (error) {
+          console.warn(`⚠️ activeKiroFilePath failed: ${error.message}`);
+          resolve('');
+        } else {
+          resolve(stdout.trim());
+        }
+      });
+    });
+
+    if (!url.startsWith('file://')) return null;
+    try {
+      return fileURLToPath(url);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Send a prompt to Kiro IDE chat with the active editor file attached as
+   * context, using Kiro's own `#[[file:<path>]]` reference syntax.
+   * With no saved file open nothing is sent — the user gets a notification
+   * instead of a prompt that silently lacks the file it talks about.
+   */
+  async sendToKiroChatWithFile(prompt: string): Promise<void> {
+    if (platform() !== 'darwin') {
+      console.warn(`⚠️ sendToKiroChatWithFile not implemented for ${platform()}`);
+      return;
+    }
+
+    const path = await this.activeKiroFilePath();
+    const reference = path === null ? null : fileContextReference(path);
+
+    if (reference === null) {
+      console.warn('📄 No saved file in Kiro active editor — prompt not sent');
+      await this.showNotification(
+        '📄 No File Open',
+        'Open a saved file in Kiro first. Nothing was sent.',
+        true,
+      );
+      return;
+    }
+
+    await this.withClipboard(async () => {
+      await this.writeClipboard(`${reference} ${prompt}`);
+
+      const script = `
+tell application "Kiro" to activate
+delay 0.3
+tell application "System Events"
+  keystroke "v" using {command down}
+  delay 0.2
+  keystroke return
+end tell
+      `.trim();
+
+      await new Promise<void>((resolve, reject) => {
+        exec(`osascript -e '${script.replace(/'/g, "'\\''")}'`, (error) => {
+          if (error) {
+            console.error(`❌ sendToKiroChatWithFile failed:`, error.message);
+            reject(error);
+          } else {
+            resolve();
+          }
+        });
+      });
+    });
+
+    console.log(`🎯 Prompt sent to Kiro IDE chat with file context: ${path}`);
+  }
+
+  /** Write text to the system clipboard with explicit UTF-8. */
+  private writeClipboard(text: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const pbcopy = spawn('pbcopy', [], { stdio: ['pipe', 'ignore', 'ignore'] });
+      pbcopy.stdin.write(text, 'utf8');
+      pbcopy.stdin.end();
+      pbcopy.on('close', () => resolve());
+      pbcopy.on('error', reject);
+    });
+  }
+
+  /**
+   * Run an action that uses the clipboard, then put the user's own clipboard
+   * text back. Restoring is best effort: it must never fail the action.
+   */
+  private async withClipboard(action: () => Promise<void>): Promise<void> {
+    const saved = await new Promise<string | null>((resolve) => {
+      exec('pbpaste', { encoding: 'buffer' }, (error, stdout) => {
+        if (error) resolve(null);
+        else resolve((stdout as unknown as Buffer).toString('utf8'));
+      });
+    });
+
+    try {
+      await action();
+    } finally {
+      if (saved !== null) {
+        // Give the paste time to land before the clipboard changes under it.
+        await new Promise((r) => setTimeout(r, 300));
+        await this.writeClipboard(saved).catch(() => {});
+      }
+    }
   }
 
   /**

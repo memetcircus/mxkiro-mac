@@ -26,8 +26,28 @@ const SNIPPETS: Readonly<Record<string, string>> = Object.freeze({
   'no-tests': 'Skip tests for now. Focus on implementation only.',
 });
 
+// Prompts that talk about "this code" / "this file" and need the active editor
+// file attached as context. The others are not file-scoped: 'git-commit' works
+// on the git diff, 'understand-workspace' and 'start-spec' span the whole
+// workspace, and 'go' is a bare nudge.
+const FILE_SCOPED: ReadonlySet<string> = new Set([
+  'criticize',
+  'refactor',
+  'test-write',
+  'explain',
+  'fix-bug',
+  'optimize',
+  'review',
+  'document',
+  'simplify',
+]);
+
 export function getPrompt(id: string): string | null {
   return PROMPTS[id] ?? null;
+}
+
+export function isFileScopedPrompt(id: string): boolean {
+  return FILE_SCOPED.has(id);
 }
 
 export function getSnippet(id: string): string | null {

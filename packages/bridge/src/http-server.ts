@@ -7,7 +7,7 @@ import { getPrompt, getSnippet } from './prompt-catalog.js';
 const MAX_BODY_BYTES = 8 * 1024;
 
 type StateChangeHandler = (state: KiroState) => void;
-type PromptHandler = (text: string) => void;
+type PromptHandler = (text: string, id: string) => void;
 type NavigateHandler = (ticks: number) => void;
 
 export class HttpServer {
@@ -382,7 +382,7 @@ export class HttpServer {
 
     if (kind === 'prompt') {
       console.log(`💬 Prompt: ${id}`);
-      this.promptHandler?.(text);
+      this.promptHandler?.(text, id);
       this.sendJson(res, 200, { ok: true, id });
     } else {
       console.log(`📝 Snippet append: ${id}`);

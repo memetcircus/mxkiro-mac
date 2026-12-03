@@ -6,6 +6,7 @@ import { AcpClient } from './acp-client.js';
 import { ConfigManager } from './config-manager.js';
 import { SessionMonitor } from './session-monitor.js';
 import { ShortcutExecutor } from './shortcut-executor.js';
+import { isFileScopedPrompt } from './prompt-catalog.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { homedir } from 'node:os';
@@ -306,10 +307,16 @@ httpServer.onStateChange((state) => {
 // Auto-idle timer — fallback if hook doesn't fire
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
-httpServer.onPrompt((text) => {
+httpServer.onPrompt((text, id) => {
   console.log('💬 Sending prompt to Kiro IDE:', text);
   httpServer.setState('working');
-  shortcuts.sendToKiroChat(text);
+  // File-scoped prompts carry the active editor file as a context reference;
+  // the rest (workspace scope, git diff, bare nudge) go as plain text.
+  if (isFileScopedPrompt(id)) {
+    void shortcuts.sendToKiroChatWithFile(text);
+  } else {
+    void shortcuts.sendToKiroChat(text);
+  }
 
   // Reset any existing timer, set long fallback (2 min) in case hook never fires
   if (idleTimer) clearTimeout(idleTimer);
