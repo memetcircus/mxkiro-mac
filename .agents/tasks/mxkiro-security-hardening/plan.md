@@ -1,0 +1,118 @@
+# Implementation Plan — Kirocan security hardening (Logitech resubmission, v1.7)
+
+Worktree: `/Users/akif/Projects/mxkiro/.worktrees/security-hardening` (branch `security-hardening`, base `03136a1`).
+All paths below are relative to that worktree unless absolute.
+
+## Decisions recorded (from the user, verbatim)
+
+**1 — Option A.** Remove `WsServer` and the `ws` dependency, add the explicit `BRIDGE_HTTP_PORT = 9848` instead of deriving it. Leave `packages/logi-plugin` untouched as you proposed. Good catch that the shipped C# plugin has no WS client at all — say that explicitly in the resubmission report, it is the strongest form of the answer to F2.
+
+**2 — Option A.** v1.7 + new `docs/marketplace-v1.7-submission.md` (v1.3 doc's format) + CHANGELOG v1.7 section + version bumps. Leave `.gitignore` as it is; local-only matches existing practice and the user pastes the text into the Marketplace form by hand.
+
+**3 — Option A for disclosure** (docs/README section + reword the existing notification to state that 9849 is open to the local network for up to 60s and accepts exactly one upload). No new LCD indicator, no extra notification.
+
+**On the token-entry friction: do NOT ship the typed 6-character code as the primary flow. Use a QR code on the LCD.** … (superseded by the correction below)
+
+**CORRECTION (user, later): the QR code does NOT go on the 120x120 LCD tile.** Scanning a QR off a tiny LCD key is impractical. Disregard that instruction entirely. The QR is rendered on the **Mac desktop**, exactly as PhantomDeck does it … Mirror that approach. "pressing the iPhone Camera / iPhone Record button makes the **Bridge** generate the QR PNG for the one-time upload URL and open it on screen. The LCD button stays a plain button; no long-press QR rendering, no change to the sprite/animation pipeline."
+
+### The two sub-questions the user left to me, and my answers
+
+**(a) How the scanned QR gets the token into the Shortcut without typing.** PhantomDeck does *not* solve this hop in software: its token is persistent (256-bit, stored in config, "stays the same between uses, so the iPhone Shortcut works without scanning a new QR code each time", `README.md:160`), its QR payload is the plain URL `http://${host}:${port}/upload/${token}` (`design.md:1367`), and `docs/setup.md:148` tells the owner to "scan the QR code and copy the Upload URL" once into the Shortcut. That model is incompatible with F3's one-time token.
+
+Chosen for Kirocan: the QR payload is `shortcuts://run-shortcut?name=Kiro%20Record&input=text:http://<host>:9849/u/<token>`. The iPhone Camera app scan opens Shortcuts and runs `Kiro Record` with the tokenized URL as Shortcut Input; the Shortcut's "Get Contents of URL" uses Shortcut Input instead of a hardcoded URL. Nothing is typed. I cannot verify iOS's handling of a `shortcuts://` scheme from a camera scan from here, so item 11 is an explicit manual check on the user's iPhone, and the payload shape is a single switchable constant (`QR_PAYLOAD_MODE`) so the documented fallback — plain tokenized URL in the QR plus the typed 6-character code — is a one-line change, not a rewrite.
+
+**(b) Per-use vs once-at-setup scanning.** Per-use. F3 requires a one-time token, so the URL differs on every press and a once-at-setup scan cannot work. Consequence for the user, stated plainly: every iPhone capture starts with pressing the button, which opens the QR in Preview on the Mac, and scanning it with the iPhone camera. The upside is that a changed Mac hostname or IP can no longer break the Shortcut, and a captured/leaked URL is useless after one upload or 60 seconds.
+
+**Published iCloud Shortcut.** It must be re-published. The current "Kiro Record" shortcut (`docs/iphone-shortcut-setup.md`, iCloud link `77cf9e0d6118431d99fcb7f955b2cc55`) has the URL hardcoded in "Get Contents of URL"; the new one takes the URL from Shortcut Input. Listed as a manual user action in item 11.
+
+## Design decisions I own (grounded in the code I read)
+
+- **Token transport.** The C# plugin generates a 32-byte random hex token in `Load()` before spawning the Bridge and passes it as `startInfo.Environment["KIROCAN_TOKEN"]` (the same dictionary already used for `PATH`, `KiroMxConsolePlugin.cs:111-112`). The Bridge requires header `X-Kirocan-Token` on every request. With no env token (a developer running `npx tsx src/index.ts`) the Bridge mints its own.
+- **Hooks.** The Bridge writes the live token to `~/.kiro-mx/bridge-token` (mode 0600, same directory `ConfigManager` already uses, `config-manager.ts:28`) and removes it on exit. Hook commands read it: `curl -s -X POST -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" "http://127.0.0.1:9848/state/working?session=$SID"`. The token is never embedded in a hook file, so a hook authored today keeps working across launches, and only the logged-in user can read it. No user setup, so zero-setup install is preserved.
+- **Already-running Bridge.** `StartBridge()` today skips spawning when `GET /health` succeeds (`KiroMxConsolePlugin.cs:88-98`). After hardening the probe gets 401 from a foreign Bridge, so the plugin falls back to reading `~/.kiro-mx/bridge-token` and adopts that token. This keeps the developer flow (Bridge started by hand) working.
+- **Prompt IDs.** A new `packages/bridge/src/prompt-catalog.ts` owns the text. `POST /prompt` and `POST /snippet` accept only `{"id": "..."}`; unknown id → 400. `shortenPrompt()` in `index.ts` is deleted — it existed only for back-compat with old plugin builds, which can no longer authenticate anyway.
+- **Verification note.** `dotnet build` on the csproj runs a PostBuild target that writes `KiroMxConsolePlugin.link` into the real Logi plugins directory and fires `open loupedeck:plugin/KiroMxConsole/reload`. Every C# build in this plan passes `-p:PluginDir=/tmp/kirocan-plugin-link/` so the user's installed plugin is not re-pointed at the worktree.
+
+## Items
+
+- [ ] 1. Add the auth/transport primitives to the Bridge: a new `packages/bridge/src/auth.ts` exporting `resolveToken()` (reads `KIROCAN_TOKEN`, else 32-byte `randomBytes` hex), `writeTokenFile()`/`removeTokenFile()` for `~/.kiro-mx/bridge-token` at mode 0600, and `checkRequest(req, token)` returning `{ok}` or `{status, error}` — reject when an `Origin` header is present (403), when `Host` is not one of `127.0.0.1:9848`, `localhost:9848`, `[::1]:9848` (403), and when `X-Kirocan-Token` is absent or unequal under `timingSafeEqual` (401). Add `BRIDGE_HTTP_PORT = 9848` to `packages/shared/src/constants.ts`.
+      Files: `packages/bridge/src/auth.ts`, `packages/shared/src/constants.ts`
+      Verify: `npm run build` at the worktree root — compiles with 0 errors (it does today).
+
+- [ ] 2. Create the prompt/snippet catalog: `packages/bridge/src/prompt-catalog.ts` exporting `PROMPTS` and `SNIPPETS` as frozen id→text records plus `getPrompt(id)`/`getSnippet(id)`. Ids and texts taken verbatim from the C# actions — prompts: `criticize`, `refactor`, `test-write`, `explain`, `fix-bug`, `optimize`, `review`, `document`, `simplify` (the nine `Prompt =>` strings), `go` ("Go!"), `git-commit`, `start-spec`, `understand-workspace`; snippets: `be-honest`, `dont-code-yet`, `show-options`, `explain-why`, `keep-short`, `no-tests`.
+      Files: `packages/bridge/src/prompt-catalog.ts`
+      Verify: `npm run build` — compiles.
+
+- [ ] 3. Harden `HttpServer`: run `checkRequest` first in the request handler and return the guard's status; bind with `server.listen(this.port, '127.0.0.1')`; require `POST` for every state-changing route (`/state/:state`, `/prompt`, `/snippet`, `/struct`, `/session/navigate`, `/model/switch`, `/scroll`, `/session/reset`, `/session/new`, `/cancel`, `/screenshot`, `/inline-chat`, `/terminal-to-chat`, `/screen-record`, `/ask-kiro`, `/iphone-camera`) with 405 otherwise, keeping `/health` on `GET`; change `/prompt` and `/snippet` to read an `id` from the JSON body (fall back to `?id=`), look it up in the catalog, and return 400 `unknown prompt id` on a miss. Accept the token in the constructor.
+      Files: `packages/bridge/src/http-server.ts`
+      Verify: `npm run build` — compiles. Runtime check in item 5.
+
+- [ ] 4. Delete the WebSocket server (decision 1): remove `packages/bridge/src/ws-server.ts`, every `wsServer` reference in `index.ts` (construction, `onMessage` block, the three `broadcast` calls, the startup log line and `await wsServer.start()`), the `acpClient.onNotification` broadcast, and `ws` + `@types/ws` from `packages/bridge/package.json`. Construct `HttpServer` with `BRIDGE_HTTP_PORT` and the token from item 1, call `writeTokenFile` after `start()`, register `process.on('exit'|'SIGINT'|'SIGTERM')` → `removeTokenFile()`, and delete `shortenPrompt()` plus the `onPrompt(text)` signature in favour of `onPrompt(id)` resolved through the catalog. Leave `packages/logi-plugin` and `packages/shared/src/messages.ts` untouched so their build stays green.
+      Files: `packages/bridge/src/index.ts`, `packages/bridge/src/ws-server.ts` (deleted), `packages/bridge/package.json`
+      Verify: `npm run build` at the root — all four workspaces compile, including the untouched `packages/logi-plugin` typecheck.
+
+- [ ] 5. Smoke-test the hardened control port: `KIROCAN_TOKEN=testtoken npx tsx packages/bridge/src/index.ts` in one shell, then from another — `curl -si http://127.0.0.1:9848/health` → 401; `-H "X-Kirocan-Token: testtoken"` → 200 JSON; adding `-H "Origin: http://evil.example"` → 403; `-H "Host: evil.example"` → 403; `curl -si -X GET -H "X-Kirocan-Token: testtoken" http://127.0.0.1:9848/cancel` → 405; `curl -si -X POST -H "X-Kirocan-Token: testtoken" -H 'Content-Type: application/json' -d '{"id":"nope"}' http://127.0.0.1:9848/prompt` → 400. Also `lsof -nP -iTCP:9847 -sTCP:LISTEN` → empty (WS gone) and `lsof -nP -iTCP:9848 -sTCP:LISTEN` → bound to 127.0.0.1 only. Stop the process afterwards. Use only these side-effect-free calls; do not POST a valid prompt id, which would type into the user's Kiro chat.
+      Files: none
+      Verify: the six status codes and the two `lsof` results above.
+
+- [ ] 6. Add the C# auth layer and move every caller to POST + token + prompt ids. New `KiroMxConsolePlugin/src/Bridge/BridgeAuth.cs`: static `Token` (32-byte `RandomNumberGenerator` hex, generated once), `AdoptTokenFromFile()` reading `~/.kiro-mx/bridge-token`, and `NewRequest(method, path)` returning an `HttpRequestMessage` with the `X-Kirocan-Token` header and base `http://127.0.0.1:9848`. Rewrite `BridgeClient` to `PostPromptAsync(String id)`, `PostSnippetAsync(String id)`, `PostAsync(String path)`, `SendSessionNavigateAsync`, `SendModelSwitchAsync`, `GetHealthAsync`. Then convert all callers from `Http.GetAsync("http://localhost:9848/...")` to the client: `AnimatedPromptCommand` (`Prompt` becomes `PromptId`) and the nine prompt commands, `YesCommand` → id `go`, `GitCommitCommand` → `git-commit`, `StartSpecCommand` → `start-spec`, `UnderstandWorkspaceCommand` → `understand-workspace`, the six snippet commands → their snippet ids, `StructPromptCommand`, `KiroStopCommand`, `NewSessionCommand`, `ScreenshotToChat`, `ScreenRecordCommand`, `InlineChatCommand`, `TerminalToChatCommand`, `AskKiroCommand`, `IPhoneCameraCommand`, `KiroSessionDial`.
+      Files: `KiroMxConsolePlugin/src/Bridge/BridgeAuth.cs`, `KiroMxConsolePlugin/src/Bridge/BridgeClient.cs`, all 23 files under `KiroMxConsolePlugin/src/Actions/` listed above
+      Verify: `/usr/local/share/dotnet/dotnet build KiroMxConsolePlugin/src/KiroMxConsolePlugin.csproj -c Debug -p:PluginDir=/tmp/kirocan-plugin-link/ --nologo` → "Build succeeded, 0 Warning(s), 0 Error(s)"; `grep -rn "localhost:9848" KiroMxConsolePlugin/src` returns nothing.
+
+- [ ] 7. Wire the token into the spawn and the poller in `KiroMxConsolePlugin.cs`: set `startInfo.Environment["KIROCAN_TOKEN"] = BridgeAuth.Token` next to the existing `PATH` line; make the "already running" probe a token-bearing `GET /health` and, on 401, call `BridgeAuth.AdoptTokenFromFile()` and skip the spawn; make `PollBridgeState` use the token-bearing request against `127.0.0.1`. Needs item 6's `BridgeAuth`.
+      Files: `KiroMxConsolePlugin/src/KiroMxConsolePlugin.cs`
+      Verify: the same `dotnet build` command — build succeeds; then the end-to-end check in item 12.
+
+- [ ] 8. Harden the upload receiver (F3) in `packages/bridge/src/photo-receiver.ts`: add `uploadToken` to `ReceiverOptions` and accept only `POST /u/<token>` (constant-time compare, any other path/method → 404), count failed attempts and shut down after 5, keep the 60s timeout and the existing single-success `done()` behaviour, enforce separate limits (image 10 MB, video 50 MB) and run magic-byte validation on *both* the raw and the multipart paths — today `extractMediaFromMultipart` writes whatever it finds without calling `isValidImage`, and video is never checked; add an `isValidVideo` (ftyp box at offset 4 for MOV/MP4) and reject anything else with 415.
+      Files: `packages/bridge/src/photo-receiver.ts`
+      Verify: `npm run build`; then with a short local script or `curl`, start the receiver and confirm wrong path → 404, `--data-binary @<a .txt file>` with `Content-Type: image/jpeg` → 415, a real JPEG → 200 and the server closes.
+
+- [ ] 9. Add the desktop QR flow, mirroring PhantomDeck's `qr-setup.ts`: new `packages/bridge/src/qr-setup.ts` with `QR_OPTIONS = { errorCorrectionLevel: 'H', width: 1024, margin: 4 }` (PhantomDeck's values, unchanged), `QR_CLEANUP_DELAY_MS = 30_000`, `resolveReceiverHost()` (`scutil --get LocalHostName` + `.local`, falling back to non-internal IPv4 sorted by octet, error if neither), `mintUploadToken()` (6-char base32, the same value the typed fallback would use), `buildUploadUrl(host, port, token)` → `http://<host>:9849/u/<token>`, `buildQrPayload(url)` honouring `QR_PAYLOAD_MODE` (`'shortcut'` → `shortcuts://run-shortcut?name=Kiro%20Record&input=text:<url>`, `'url'` → the bare URL), `writeQrPng()` into a 0700 `mkdtemp` dir as a 0600 PNG, `presentQrPng()` via `open -a Preview`, and a 30s cleanup timer. Then change `iPhoneCameraToChat()` in `shortcut-executor.ts` to mint the token, build+present the QR, pass `uploadToken` to `photoReceiver.start`, and reword the notification (decision 3) to state that port 9849 is open to the local network for up to 60 seconds and accepts exactly one upload — keeping it as the fallback that also prints the URL when the QR cannot be presented. `qrcode@1.5.4` + `@types/qrcode@1.5.5` are already installed in `packages/bridge`.
+      Files: `packages/bridge/src/qr-setup.ts`, `packages/bridge/src/shortcut-executor.ts`, `packages/bridge/package.json`
+      Verify: `npm run build`; `cd packages/bridge && ~/.bun/bin/bun build --compile src/index.ts --outfile /tmp/mxkiro-bridge-check` → compiles (the `qrcode` dependency was confirmed to bundle into a bun binary and run); run a one-off `npx tsx` snippet calling `writeQrPng(buildQrPayload(...))` and confirm the file starts with the PNG magic `89504e47` and is 1024x1024.
+
+- [ ] 10. Update the local callers that are not the plugin: `scripts/install-hooks.sh` and `packages/kiro-power/hooks/mx-console.json` — every `curl` becomes `curl -s -X POST -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" "http://127.0.0.1:9848/state/<state>..."`, keeping the `?session=$SID` argument of the working hook. Needs item 1's token file.
+      Files: `scripts/install-hooks.sh`, `packages/kiro-power/hooks/mx-console.json`
+      Verify: with the Bridge running from item 5, run the exact hook command line from the file and confirm 200 plus a `🔔 /state/working` line in the Bridge log; `bash -n scripts/install-hooks.sh` reports no syntax error.
+
+- [ ] 11. Re-build the release artifact and run the manual device checks: `./scripts/build-release.sh` (needs `logiplugintool`), then in Logi Options+ press each assigned button and confirm prompt send, snippet paste-without-send, ghost animation start/stop, fire/health indicator, stop/cancel, dial session navigation, screenshot, screen record. For iPhone: press the button, confirm the QR opens in Preview, scan it with the iPhone camera and confirm Shortcuts launches `Kiro Record` with the URL as input and the photo/video lands in Kiro chat. If the camera scan does not honour `shortcuts://`, set `QR_PAYLOAD_MODE = 'url'` and document the typed 6-character code path instead. Manual user action: re-publish the iCloud "Kiro Record" Shortcut, because it now reads its URL from Shortcut Input.
+      Files: none
+      Verify: the release script prints "✅ Release ready!" after `logiplugintool verify`, and each listed button behaves as before the change.
+
+- [ ] 12. Version and docs for v1.7 (decision 2): bump `version: 1.6` → `1.7` in `KiroMxConsolePlugin/src/package/metadata/LoupedeckPackage.yaml` and `packages/logi-plugin/package/metadata/LoupedeckPackage.yaml` if it carries a version, bump `version` in `package.json` and `packages/*/package.json`, add a CHANGELOG v1.7 section led by the security hardening in user-facing language, write `docs/marketplace-v1.7-submission.md` in the v1.3 doc's structure (Teaser Card ≤120 chars, Detail Page Description ≤500 chars, Release Notes ≤1000 chars, "What Changed Since v1.6" table) stating that the helper now binds to 127.0.0.1 with a per-launch token, that prompts are fixed ids rather than free text, that the WebSocket port is gone entirely (the shipped plugin never had a WebSocket client), and that the iPhone receiver uses a one-time tokenized URL delivered by QR with media validation. Add a "What this plugin exposes on your network" section to `README.md` and `docs/INSTALL.md`, update both `curl` troubleshooting snippets to the token-bearing form, and rewrite `docs/iphone-shortcut-setup.md` for the QR flow and the `/u/<token>` URL. Leave `.gitignore` as it is.
+      Files: `KiroMxConsolePlugin/src/package/metadata/LoupedeckPackage.yaml`, `package.json`, `packages/bridge/package.json`, `packages/shared/package.json`, `packages/logi-plugin/package.json`, `packages/kiro-power/package.json`, `CHANGELOG.md`, `docs/marketplace-v1.7-submission.md`, `README.md`, `docs/INSTALL.md`, `docs/iphone-shortcut-setup.md`
+      Verify: `npm run build` still passes (version bumps do not break the workspace links); the three character budgets hold (`wc -m` on the extracted sections); `grep -rn "9847" README.md docs/ scripts/` shows no live reference to the removed WebSocket port.
+
+## Digest
+
+| File | Block to change | Covering test | Verified today |
+|---|---|---|---|
+| `packages/bridge/src/http-server.ts` | `class HttpServer`; `constructor(port)` L37-39; `start()` L135-310 (the single `createServer` handler holding every route, `server.listen(this.port)` at L307); `mapState()` L312-324 | none (no test suite in repo) | `npm run build` (root) passes; `tsc` on `packages/bridge` passes |
+| `packages/bridge/src/index.ts` | `const wsServer = new WsServer(BRIDGE_PORT)` L75; `const httpServer = new HttpServer(BRIDGE_PORT + 1)` L78; `wsServer.onMessage(...)` L84-158; `httpServer.onPrompt((text) => ...)` + `shortenPrompt()` L418-452; `onCancel` broadcast L497; `acpClient.onNotification` L553; `await wsServer.start()` L558; startup log L571-579 | none | same |
+| `packages/bridge/src/ws-server.ts` | whole file (`class WsServer`, 62 lines) — deleted | none | same |
+| `packages/bridge/src/photo-receiver.ts` | `ReceiverOptions` L4-9; `start(options)` L34-180 (path check at L59-63, multipart branch L95-130 which never validates magic bytes, raw video branch L133-148, raw image branch L150-176); `listen(options.port, '0.0.0.0')` L193; `extractMediaFromMultipart` L212-253; `detectVideoExtension` L258-266; `isValidImage` L283-305 | none | same |
+| `packages/bridge/src/shortcut-executor.ts` | `iPhoneCameraToChat()` L668-697 (port 9849 literal at L677, notification at L679); `showNotification()` L790-795; `getLocalNetworkInfo()` L805-816 | none | same |
+| `packages/bridge/src/auth.ts`, `prompt-catalog.ts`, `qr-setup.ts` | new files | none | n/a |
+| `packages/shared/src/constants.ts` | `BRIDGE_PORT = 9847` L2 and the derived URLs L4-5 | none | same |
+| `packages/bridge/package.json` | `dependencies.ws`, `devDependencies.@types/ws`; `qrcode`/`@types/qrcode` already added | none | `bun build --compile` of a `qrcode` probe produced a working binary (PNG magic `89504e47`, 53 modules at EC H) |
+| `KiroMxConsolePlugin/src/Bridge/BridgeClient.cs` | `BridgeBaseUrl` L14; `SendPromptAsync` L26-41; `SendCancelAsync` L46-59; `SendSessionNavigateAsync` L64-75; `SendModelSwitchAsync` L80-91; `GetStateAsync` L96-107 | none (no C# test project) | `dotnet build -c Debug -p:PluginDir=/tmp/kirocan-plugin-link/` succeeds, 0 warnings |
+| `KiroMxConsolePlugin/src/KiroMxConsolePlugin.cs` | `StartBridge()` L48-123 (health probe L88-98, `startInfo.Environment["PATH"]` L111-112, `Process.Start` L115); `PollBridgeState()` L144-190 (`GetStringAsync("http://localhost:9848/health")` L148) | none | same |
+| `KiroMxConsolePlugin/src/Actions/Prompts/AnimatedPromptCommand.cs` | `protected abstract String Prompt` L29; `RunCommand` L31-34 | none | same |
+| The nine `Actions/Prompts/*Command.cs` | the single `Prompt =>` line in each (L9) | none | same |
+| `Actions/Snippets/{BeHonest,DontCodeYet,ExplainWhy,KeepShort,NoTests,ShowOptions}Snippet.cs` | `RunCommand` L13-17, the `/snippet?text=` call at L15 | none | same |
+| `Actions/Snippets/YesCommand.cs`, `StructPromptCommand.cs` | `RunCommand` (L16-20 / L17-21) | none | same |
+| `Actions/{GitCommit,StartSpec,UnderstandWorkspace}Command.cs` | `RunCommand` L17-22, the `/prompt?text=` call | none | same |
+| `Actions/{KiroStop,NewSession,ScreenshotToChat,ScreenRecord,InlineChat,TerminalToChat,AskKiro,IPhoneCamera}` | `RunCommand` and its single `Http.GetAsync` line | none | same |
+| `Actions/KiroSessionDial.cs` | `ApplyAdjustment` L28-61 (calls `_bridge.SendSessionNavigateAsync`) | none | same |
+| `scripts/install-hooks.sh` | both heredoc `"command": "curl -s http://localhost:9848/state/..."` lines | none | `bash -n` clean |
+| `packages/kiro-power/hooks/mx-console.json` | the four `action.command` strings | none | n/a |
+| `README.md`, `docs/INSTALL.md`, `docs/iphone-shortcut-setup.md`, `CHANGELOG.md`, `docs/marketplace-v1.7-submission.md` | `README.md:43,175,183,203,208`; INSTALL "Verify Bridge is Running" + Troubleshooting table; the whole iPhone guide; new CHANGELOG + submission sections | n/a | n/a |
+| `KiroMxConsolePlugin/src/package/metadata/LoupedeckPackage.yaml` | `version: 1.6` | n/a | n/a |
+
+**Build and test commands verified in this worktree today**
+
+- `npm install` then `npm run build` (root, npm workspaces → `tsc` for `shared`/`bridge`, `tsup` + `tsc --noEmit` for `logi-plugin`): passes.
+- `/usr/local/share/dotnet/dotnet build KiroMxConsolePlugin/src/KiroMxConsolePlugin.csproj -c Debug -p:PluginDir=/tmp/kirocan-plugin-link/ --nologo`: "Build succeeded. 0 Warning(s) 0 Error(s)". The `PluginDir` override is required so the build does not re-point the user's installed plugin at this worktree; the target still fires `open loupedeck:plugin/KiroMxConsole/reload`.
+- `cd packages/bridge && ~/.bun/bin/bun build --compile src/<entry>.ts --outfile <path>`: compiles, and a `qrcode` import survives the bundle and runs.
+- `./scripts/build-release.sh` is the release path (bun-compiled Bridge + `dotnet build -c Release` + `logiplugintool pack/verify`); requires `logiplugintool` on PATH.
+- There is **no test suite** anywhere in the repo (no vitest/jest/xunit, no test script in any `package.json`). Verification is build + the runtime `curl` checks and the on-device checks in items 5, 8, 10 and 11.

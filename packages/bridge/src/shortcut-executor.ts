@@ -781,7 +781,9 @@ se.keystroke('v', {using: 'command down'});
   }
 
   /**
-   * Process video: extract frames with ffmpeg (1fps, max 8), rotate portrait→landscape, paste into Kiro.
+   * Process video: extract frames with ffmpeg (1fps, max 8), paste into Kiro.
+   * Frames keep the orientation the camera recorded; ffmpeg already honours the
+   * video's rotation metadata, so we never transpose it ourselves.
    */
   private async processVideoToChat(videoPath: string): Promise<void> {
     const { mkdirSync, readdirSync, rmSync } = await import('node:fs');
@@ -790,19 +792,17 @@ se.keystroke('v', {using: 'command down'});
     if (existsSync(framesDir)) { rmSync(framesDir, { recursive: true }); }
     mkdirSync(framesDir, { recursive: true });
 
-    // Probe dimensions to detect portrait
+    // Probe dimensions for logging only — orientation is left as recorded
     const dims = await new Promise<string>((resolve) => {
       exec(`ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "${videoPath}"`, { timeout: 10000 }, (err, out) => resolve(out?.trim() || ''));
     });
 
-    let vf = 'fps=1,scale=1280:-2';
     if (dims) {
       const [w, h] = dims.split(',').map(Number);
-      if (h && w && h > w) {
-        vf = 'fps=1,transpose=1,scale=1280:-2';
-        console.log(`📱 Portrait video (${w}x${h}), rotating to landscape`);
-      }
+      if (w && h) { console.log(`📱 Video ${w}x${h}`); }
     }
+
+    const vf = 'fps=1,scale=1280:-2';
 
     await new Promise<void>((resolve, reject) => {
       exec(`ffmpeg -i "${videoPath}" -vf "${vf}" -q:v 4 "${framesDir}/frame-%02d.jpg" -y`, { timeout: 30000 }, (error) => {
