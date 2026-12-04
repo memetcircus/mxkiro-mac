@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// Base class for prompt commands that show ghost animation on LCD when Kiro is working.
     /// Each command occupies a tile position (0-8) in the 3x3 grid.
     /// </summary>
-    public abstract class AnimatedPromptCommand : PluginDynamicCommand
+    public abstract class AnimatedPromptCommand : KiroCommand
     {
         private readonly BridgeClient _bridge = new BridgeClient();
         private readonly Int32 _tileIndex;
@@ -36,7 +36,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             _ = this._bridge.PostPromptAsync(this.PromptId);
         }
 
-        protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize)
+        protected override BitmapImage GetKiroCommandImage(String actionParameter, PluginImageSize imageSize)
         {
             try
             {

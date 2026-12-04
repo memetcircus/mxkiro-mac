@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// Starts a spec workflow — asks Kiro to create requirements, design, and tasks
     /// without executing until the user reviews.
     /// </summary>
-    public class StartSpecCommand : PluginDynamicCommand
+    public class StartSpecCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

@@ -1,0 +1,439 @@
+namespace Loupedeck.KiroMxConsolePlugin
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using System.Net;
+    using System.Text.Json;
+    using System.Threading;
+    using System.Threading.Tasks;
+
+    public enum BridgeState
+    {
+        Starting,
+        Ready,
+        OldBridgeDetected,
+        AwaitingConsent,
+        Declined,
+        Replacing,
+        ReplaceFailed,
+        PortBusy,
+    }
+
+    /// <summary>
+    /// Decides whether the plugin may talk to the Bridge on 127.0.0.1:9848.
+    /// Requests are only sent in Ready. When a Kirocan 1.6 Bridge holds the port, every key
+    /// shows "Old bridge / Press to fix" and Logi Options+ shows a plugin error. A key press
+    /// opens the "Replace Old Bridge" dialog; only a yes there touches the old Bridge.
+    /// As soon as the port is free the plugin starts its own Bridge, without a reload.
+    /// </summary>
+    public static class BridgeSupervisor
+    {
+        private const String SupportUrl = "https://github.com/memetcircus/mxkiro-mac#upgrading-from-16-or-older";
+        private const String SupportUrlTitle = "How to fix";
+
+        private static readonly Object Gate = new Object();
+        private static BridgeState _state = BridgeState.Starting;
+        private static Action<PluginStatus, String, String, String> _setStatus;
+        private static Func<Boolean> _spawnOwnBridge;
+        private static IReadOnlyList<String> _knownBridgePaths = Array.Empty<String>();
+        private static Int32 _tickCount;
+        private static Int32 _tickBusy;
+        private static volatile Boolean _shutdown;
+
+        /// <summary>
+        /// Raised after every state change, outside the lock. Keys redraw on it.
+        /// </summary>
+        public static event Action StateChanged;
+
+        public static BridgeState State
+        {
+            get
+            {
+                lock (Gate)
+                {
+                    return _state;
+                }
+            }
+        }
+
+        public static Boolean AllowsRequests => State == BridgeState.Ready;
+
+        /// <summary>
+        /// Text drawn on every Kirocan key while requests are blocked; null otherwise.
+        /// </summary>
+        public static String BlockedKeyText => State switch
+        {
+            BridgeState.OldBridgeDetected => "Old bridge\nPress to fix",
+            BridgeState.Declined => "Old bridge\nPress to fix",
+            BridgeState.ReplaceFailed => "Old bridge\nPress to fix",
+            BridgeState.AwaitingConsent => "Old bridge\nSee dialog",
+            BridgeState.Replacing => "Replacing\nold bridge",
+            BridgeState.PortBusy => "Port 9848\nin use",
+            _ => null,
+        };
+
+        private static Boolean IsBlockedIdle(BridgeState state) =>
+            state == BridgeState.OldBridgeDetected ||
+            state == BridgeState.Declined ||
+            state == BridgeState.ReplaceFailed ||
+            state == BridgeState.PortBusy;
+
+        public static void Initialize(
+            Action<PluginStatus, String, String, String> setStatus,
+            Func<Boolean> spawnOwnBridge,
+            IReadOnlyList<String> knownBridgePaths)
+        {
+            _setStatus = setStatus;
+            _spawnOwnBridge = spawnOwnBridge;
+            _knownBridgePaths = knownBridgePaths;
+            _shutdown = false;
+            lock (Gate)
+            {
+                _state = BridgeState.Starting;
+            }
+        }
+
+        /// <summary>
+        /// Sets the state, then updates the plugin status and redraws the keys.
+        /// </summary>
+        private static void Transition(BridgeState next, PluginStatus? status, String message)
+        {
+            lock (Gate)
+            {
+                _state = next;
+            }
+            PluginLog.Info($"Bridge state: {next}" + (message != null ? $" ({message})" : ""));
+            if (status.HasValue)
+            {
+                try
+                {
+                    if (status == PluginStatus.Normal)
+                    {
+                        _setStatus?.Invoke(PluginStatus.Normal, null, null, null);
+                    }
+                    else
+                    {
+                        _setStatus?.Invoke(status.Value, message, SupportUrl, SupportUrlTitle);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Warning($"Could not update plugin status: {ex.Message}");
+                }
+            }
+            try
+            {
+                StateChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Warning($"Key redraw failed: {ex.Message}");
+            }
+        }
+
+        private static void SetReady() => Transition(BridgeState.Ready, PluginStatus.Normal, null);
+
+        private static void SetOldBridgeDetected() => Transition(
+            BridgeState.OldBridgeDetected,
+            PluginStatus.Error,
+            "An old Kirocan bridge (1.6 or earlier) is blocking this version. Press any Kirocan key to replace it.");
+
+        private static void SetDeclined() => Transition(
+            BridgeState.Declined,
+            PluginStatus.Error,
+            "Kirocan is blocked: the old bridge (1.6 or earlier) was kept. Press any Kirocan key to replace it.");
+
+        private static void SetReplaceFailed(String reason) => Transition(
+            BridgeState.ReplaceFailed,
+            PluginStatus.Error,
+            $"Could not replace the old bridge: {reason}. Press any Kirocan key to try again.");
+
+        private static void SetPortBusy(String owner) => Transition(
+            BridgeState.PortBusy,
+            PluginStatus.Error,
+            $"Port 9848 is used by another program ({owner}). Kirocan starts its bridge as soon as the port is free.");
+
+        /// <summary>
+        /// Starts the plugin's own Bridge and moves to Ready. Used at load and whenever the
+        /// port becomes free, so no plugin reload is needed.
+        /// </summary>
+        private static Boolean StartOwnBridge()
+        {
+            if (_shutdown)
+            {
+                return false;
+            }
+            return _spawnOwnBridge?.Invoke() ?? false;
+        }
+
+        /// <summary>
+        /// Called once by Load with the outcome of the unauthenticated /health probe:
+        /// null status = nothing answered.
+        /// </summary>
+        public static void OnProbeResult(HttpStatusCode? status, String body)
+        {
+            if (status == null)
+            {
+                if (!StartOwnBridge())
+                {
+                    PluginLog.Warning("Own bridge could not be started");
+                }
+                SetReady();
+                return;
+            }
+
+            if (status == HttpStatusCode.Unauthorized)
+            {
+                // A hardened (1.7+) Bridge is already running: take over its token.
+                if (BridgeAuth.AdoptTokenFromFile())
+                {
+                    PluginLog.Info("Bridge already running, adopted its token");
+                }
+                else
+                {
+                    PluginLog.Warning(
+                        "Bridge already running but its token could not be read from " +
+                        $"{BridgeAuth.TokenFilePath} — requests will be rejected until that Bridge is restarted");
+                }
+                SetReady();
+                return;
+            }
+
+            if (status == HttpStatusCode.OK && IsLegacyHealth(body))
+            {
+                // Served /health without a token: a 1.6 or older Bridge. Never send it anything else.
+                var finding = LegacyBridge.Find(_knownBridgePaths);
+                if (finding.IsOurs)
+                {
+                    SetOldBridgeDetected();
+                    return;
+                }
+                if (finding.UnknownDescription != null)
+                {
+                    SetPortBusy(finding.UnknownDescription);
+                    return;
+                }
+                // It went away between the probe and the check.
+                StartOwnBridge();
+                SetReady();
+                return;
+            }
+
+            // Something else answers on 9848.
+            var owner = DescribeListeners();
+            PluginLog.Warning($"Port 9848 answered /health with {(Int32)status}; not a Kirocan bridge");
+            SetPortBusy(owner);
+        }
+
+        /// <summary>
+        /// No Bridge binary was found: keep the previous behavior and let requests go out.
+        /// </summary>
+        public static void OnBinaryMissing() => SetReady();
+
+        private static Boolean IsLegacyHealth(String body)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body ?? "");
+                return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty("status", out var s) &&
+                    s.ValueKind == JsonValueKind.String &&
+                    s.GetString() == "ok";
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static String DescribeListeners()
+        {
+            var finding = LegacyBridge.Find(_knownBridgePaths);
+            if (finding.UnknownDescription != null)
+            {
+                return finding.UnknownDescription;
+            }
+            var first = finding.Processes.FirstOrDefault();
+            return first == null ? "unknown program" : $"{System.IO.Path.GetFileName(first.Where ?? "unknown")}, PID {first.Pid}";
+        }
+
+        /// <summary>
+        /// Called every 500 ms while requests are blocked. Every 4th call (2 s) checks,
+        /// with lsof only and no HTTP, whether port 9848 is free and no Kirocan 1.6 launch
+        /// agent is loaded; then the plugin starts its own Bridge.
+        /// </summary>
+        public static void Tick()
+        {
+            if (_shutdown || !IsBlockedIdle(State))
+            {
+                return;
+            }
+            if (Interlocked.Increment(ref _tickCount) % 4 != 0)
+            {
+                return;
+            }
+            if (Interlocked.Exchange(ref _tickBusy, 1) == 1)
+            {
+                return;
+            }
+            try
+            {
+                if (LegacyBridge.ListenerPids().Count > 0 || LegacyBridge.IsMatchedAgentLoaded())
+                {
+                    return;
+                }
+                lock (Gate)
+                {
+                    if (_shutdown || !IsBlockedIdle(_state))
+                    {
+                        return;
+                    }
+                    PluginLog.Info("Port 9848 is free, starting own bridge");
+                    if (!StartOwnBridge())
+                    {
+                        return;
+                    }
+                    // Claim Ready under the lock so a key press cannot open the dialog now.
+                    _state = BridgeState.Ready;
+                }
+                SetReady();
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Warning($"Port check failed: {ex.Message}");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _tickBusy, 0);
+            }
+        }
+
+        /// <summary>
+        /// Called for every request that was not sent. From an old-bridge state this
+        /// opens the consent dialog; while it is open further presses are ignored.
+        /// </summary>
+        public static void OnBlockedRequest(String what)
+        {
+            BridgeState state;
+            var ask = false;
+            lock (Gate)
+            {
+                state = _state;
+                if (!_shutdown &&
+                    (state == BridgeState.OldBridgeDetected ||
+                     state == BridgeState.Declined ||
+                     state == BridgeState.ReplaceFailed))
+                {
+                    _state = BridgeState.AwaitingConsent;
+                    ask = true;
+                }
+            }
+            PluginLog.Info($"Request {what} not sent: bridge state is {state}");
+            if (ask)
+            {
+                Transition(BridgeState.AwaitingConsent, null, null);
+                Task.Run(ConsentAndReplace);
+            }
+        }
+
+        private static void ConsentAndReplace()
+        {
+            try
+            {
+                var finding = LegacyBridge.Find(_knownBridgePaths);
+                if (!finding.IsOurs)
+                {
+                    ResolveNotOurs(finding);
+                    return;
+                }
+
+                var consent = ConsentDialog.Ask(BuildConsentMessage(finding));
+                if (_shutdown)
+                {
+                    return;
+                }
+                if (!consent)
+                {
+                    SetDeclined();
+                    return;
+                }
+
+                Transition(BridgeState.Replacing, PluginStatus.Warning, "Replacing the old Kirocan bridge…");
+
+                finding = LegacyBridge.Find(_knownBridgePaths);
+                if (!finding.IsOurs)
+                {
+                    ResolveNotOurs(finding);
+                    return;
+                }
+
+                if (!LegacyBridge.Replace(_knownBridgePaths, out var reason))
+                {
+                    SetReplaceFailed(reason);
+                    return;
+                }
+                if (_shutdown)
+                {
+                    return;
+                }
+                if (!StartOwnBridge())
+                {
+                    SetReplaceFailed("the Kirocan bridge could not be started");
+                    return;
+                }
+                SetReady();
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Error($"Replacing the old bridge failed: {ex.Message}");
+                if (!_shutdown)
+                {
+                    SetReplaceFailed(ex.Message);
+                }
+            }
+        }
+
+        private static void ResolveNotOurs(LegacyFinding finding)
+        {
+            if (finding.UnknownDescription != null)
+            {
+                SetPortBusy(finding.UnknownDescription);
+            }
+            else if (StartOwnBridge())
+            {
+                SetReady();
+            }
+            else
+            {
+                SetReplaceFailed("the Kirocan bridge could not be started");
+            }
+        }
+
+        private static String BuildConsentMessage(LegacyFinding finding)
+        {
+            var processes = finding.Processes.Count == 0
+                ? "the old bridge"
+                : "the old bridge (" + String.Join("; ", finding.Processes.Select(p => $"PID {p.Pid}, {p.Where}")) + ")";
+            var message =
+                "An older Kirocan bridge (version 1.6 or earlier) is still running and blocks this version.\n\n" +
+                $"Replace it? Kirocan will stop {processes}";
+            if (finding.Agent.Matches && finding.Agent.Exists)
+            {
+                message +=
+                    $" and turn off its login item {LegacyBridge.AgentLabel} by moving " +
+                    $"~/Library/LaunchAgents/{LegacyBridge.AgentLabel}.plist to ~/.kiro-mx/disabled-launch-agents/";
+            }
+            return message + ". Nothing else is changed.";
+        }
+
+        /// <summary>
+        /// Called from Unload: ignore late dialog results and close an open dialog.
+        /// </summary>
+        public static void Shutdown()
+        {
+            _shutdown = true;
+            ConsentDialog.Cancel();
+        }
+    }
+}

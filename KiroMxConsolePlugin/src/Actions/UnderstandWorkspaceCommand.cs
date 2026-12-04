@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// Sends "understand this workspace" prompt to Kiro.
     /// Best used as the first action when opening a new project.
     /// </summary>
-    public class UnderstandWorkspaceCommand : PluginDynamicCommand
+    public class UnderstandWorkspaceCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

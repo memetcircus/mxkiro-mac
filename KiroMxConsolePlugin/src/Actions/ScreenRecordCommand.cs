@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// Records screen for up to 20 seconds, extracts frames, and sends to Kiro chat.
     /// First press starts recording, second press stops early.
     /// </summary>
-    public class ScreenRecordCommand : PluginDynamicCommand
+    public class ScreenRecordCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

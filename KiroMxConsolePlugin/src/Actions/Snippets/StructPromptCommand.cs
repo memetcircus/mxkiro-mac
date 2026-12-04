@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// Reads the current chat input text and sends it to Kiro
     /// with a prefix asking to restructure it as a better prompt.
     /// </summary>
-    public class StructPromptCommand : PluginDynamicCommand
+    public class StructPromptCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

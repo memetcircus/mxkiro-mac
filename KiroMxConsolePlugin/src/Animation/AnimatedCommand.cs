@@ -7,7 +7,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// Subclasses implement their own RunCommand logic.
     /// Each command occupies a tile position (0-8) in the 3x3 grid.
     /// </summary>
-    public abstract class AnimatedCommand : PluginDynamicCommand
+    public abstract class AnimatedCommand : KiroCommand
     {
         private readonly Int32 _tileIndex;
 
@@ -26,7 +26,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             }
         }
 
-        protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize)
+        protected override BitmapImage GetKiroCommandImage(String actionParameter, PluginImageSize imageSize)
         {
             try
             {

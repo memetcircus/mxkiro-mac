@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// Sends terminal output to Kiro chat (Cmd+Shift+R).
     /// Useful for quickly sharing build errors or command output with Kiro.
     /// </summary>
-    public class TerminalToChatCommand : PluginDynamicCommand
+    public class TerminalToChatCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

@@ -7,7 +7,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// When pressed, Bridge opens a photo receiver and waits for iPhone Shortcut to POST an image.
     /// No ghost animation — this button stays static with its label.
     /// </summary>
-    public class IPhoneCameraCommand : PluginDynamicCommand
+    public class IPhoneCameraCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

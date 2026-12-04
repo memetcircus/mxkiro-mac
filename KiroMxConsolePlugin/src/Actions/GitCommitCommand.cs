@@ -5,7 +5,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// <summary>
     /// Asks Kiro to generate a commit message and commit the current changes.
     /// </summary>
-    public class GitCommitCommand : PluginDynamicCommand
+    public class GitCommitCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

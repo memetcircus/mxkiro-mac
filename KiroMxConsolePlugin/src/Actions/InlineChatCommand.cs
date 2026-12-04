@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// Opens Kiro inline chat (Cmd+I) in the active editor.
     /// Allows direct AI editing at the cursor/selection position.
     /// </summary>
-    public class InlineChatCommand : PluginDynamicCommand
+    public class InlineChatCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

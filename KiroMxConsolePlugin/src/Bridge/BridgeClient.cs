@@ -28,6 +28,13 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// </summary>
         private static async Task<Boolean> SendAsync(HttpMethod method, String path, String jsonBody, String what)
         {
+            // Nothing is sent to a Bridge that failed the version/auth check.
+            // A press while blocked starts the replace-old-bridge flow instead.
+            if (!BridgeSupervisor.AllowsRequests)
+            {
+                BridgeSupervisor.OnBlockedRequest(what);
+                return false;
+            }
             using var request = BridgeAuth.NewRequest(method, path, jsonBody);
             using var response = await Http.SendAsync(request);
 
@@ -150,6 +157,10 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// </summary>
         public async Task<String> GetHealthAsync()
         {
+            if (!BridgeSupervisor.AllowsRequests)
+            {
+                return "offline";
+            }
             try
             {
                 using var request = BridgeAuth.NewRequest(HttpMethod.Get, "/health");

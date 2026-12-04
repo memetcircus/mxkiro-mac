@@ -6,7 +6,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// Copies the currently selected text from any application and sends it to Kiro chat.
     /// Works like ChatGPT's "Ask ChatGPT" — select text anywhere, press button, Kiro answers.
     /// </summary>
-    public class AskKiroCommand : PluginDynamicCommand
+    public class AskKiroCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

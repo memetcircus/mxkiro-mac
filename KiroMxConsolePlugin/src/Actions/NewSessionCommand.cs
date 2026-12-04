@@ -2,7 +2,7 @@ namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
 
-    public class NewSessionCommand : PluginDynamicCommand
+    public class NewSessionCommand : KiroCommand
     {
         private static readonly BridgeClient Bridge = new BridgeClient();
 

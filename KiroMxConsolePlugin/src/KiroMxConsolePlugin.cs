@@ -1,8 +1,10 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
+    using System.Collections.Generic;
     using System.Diagnostics;
     using System.IO;
+    using System.Linq;
     using System.Net;
     using System.Net.Http;
     using System.Text.Json;
@@ -32,99 +34,93 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         public override void Load()
         {
-            // Start embedded bridge binary
+            BridgeSupervisor.Initialize(
+                (status, message, url, title) =>
+                {
+                    if (message == null)
+                    {
+                        this.OnPluginStatusChanged(status, null);
+                    }
+                    else
+                    {
+                        this.OnPluginStatusChanged(status, message, url, title);
+                    }
+                },
+                this.SpawnOwnBridge,
+                KnownBridgePaths(this.GetType().Assembly.Location));
+            // Start embedded bridge binary, unless an old Bridge holds the port
             this.StartBridge();
-
             // Poll bridge state every 500ms to sync animation quickly
-            this._statePoller = new Timer(this.PollBridgeState, null, 2000, 500);
+            this._statePoller = new Timer(this.OnPollTimer, null, 2000, 500);
         }
-
         public override void Unload()
         {
             this._statePoller?.Dispose();
+            BridgeSupervisor.Shutdown();
             GhostAnimationManager.Instance.Stop();
             this.StopBridge();
         }
-
+        /// <summary>
+        /// Every place the plugin's own Bridge binary can live, existing or not:
+        /// next to the plugin DLL (development via .link file), the Logi Plugins
+        /// directory (installed via .lplug4) and the development build output.
+        /// </summary>
+        private static IReadOnlyList<String> KnownBridgePaths(String assemblyLocation)
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var paths = new List<String>();
+            var assemblyDir = String.IsNullOrEmpty(assemblyLocation) ? null : Path.GetDirectoryName(assemblyLocation);
+            if (!String.IsNullOrEmpty(assemblyDir))
+            {
+                paths.Add(Path.Combine(assemblyDir, "mxkiro-bridge"));
+            }
+            paths.Add(Path.Combine(
+                home, "Library", "Application Support", "Logi", "LogiPluginService", "Plugins",
+                "KiroMxConsole", "bin", "mxkiro-bridge"));
+            paths.Add(Path.Combine(home, "Projects", "mxkiro", "KiroMxConsolePlugin", "bin", "mxkiro-bridge"));
+            return paths;
+        }
+        private String ResolveBridgePath() =>
+            KnownBridgePaths(this.GetType().Assembly.Location).FirstOrDefault(File.Exists);
         private void StartBridge()
+        {
+            if (this.ResolveBridgePath() == null)
+            {
+                PluginLog.Warning("Bridge binary not found in any known location");
+                BridgeSupervisor.OnBinaryMissing();
+                return;
+            }
+            // Check who holds the port. Probe without the token: a hardened Bridge
+            // answers 401; a 1.6 or older Bridge answers 200. In that case nothing
+            // else is ever sent to it.
+            HttpStatusCode? status = null;
+            String body = null;
+            try
+            {
+                using var probe = BridgeAuth.NewProbeRequest("/health");
+                using var check = Http.SendAsync(probe).Result;
+                status = check.StatusCode;
+                body = check.Content.ReadAsStringAsync().Result;
+            }
+            catch
+            {
+                // Not running — proceed to start
+            }
+            BridgeSupervisor.OnProbeResult(status, body);
+        }
+        /// <summary>
+        /// Starts the plugin's own Bridge with the per-launch token.
+        /// </summary>
+        private Boolean SpawnOwnBridge()
         {
             try
             {
-                // Find the bridge binary — try multiple known locations
-                String bridgePath = null;
-
-                // Option 1: Same directory as plugin DLL (development mode via .link file)
-                var assemblyDir = Path.GetDirectoryName(this.GetType().Assembly.Location);
-                if (!String.IsNullOrEmpty(assemblyDir))
-                {
-                    var candidate = Path.Combine(assemblyDir, "mxkiro-bridge");
-                    if (File.Exists(candidate)) bridgePath = candidate;
-                }
-
-                // Option 2: Logi Plugins directory (installed via .lplug4)
-                if (bridgePath == null)
-                {
-                    var pluginsBase = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                        "Library", "Application Support", "Logi", "LogiPluginService", "Plugins",
-                        "KiroMxConsole", "bin", "mxkiro-bridge");
-                    if (File.Exists(pluginsBase)) bridgePath = pluginsBase;
-                }
-
-                // Option 3: Development build output
-                if (bridgePath == null)
-                {
-                    var devPath = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                        "Projects", "mxkiro", "KiroMxConsolePlugin", "bin", "mxkiro-bridge");
-                    if (File.Exists(devPath)) bridgePath = devPath;
-                }
-
+                var bridgePath = this.ResolveBridgePath();
                 if (bridgePath == null)
                 {
                     PluginLog.Warning("Bridge binary not found in any known location");
-                    return;
+                    return false;
                 }
-
-                // Check if bridge is already running (from a previous load or external start)
-                try
-                {
-                    // Probe without the token: a hardened Bridge answers 401,
-                    // which is how we recognise one of ours.
-                    using var probe = BridgeAuth.NewProbeRequest("/health");
-                    using var check = Http.SendAsync(probe).Result;
-                    if (check.StatusCode == HttpStatusCode.Unauthorized)
-                    {
-                        if (BridgeAuth.AdoptTokenFromFile())
-                        {
-                            PluginLog.Info("Bridge already running, adopted its token");
-                        }
-                        else
-                        {
-                            PluginLog.Warning(
-                                "Bridge already running but its token could not be read from " +
-                                $"{BridgeAuth.TokenFilePath} — requests will be rejected until that Bridge is restarted");
-                        }
-                        return;
-                    }
-                    if (check.IsSuccessStatusCode)
-                    {
-                        // Anything that serves /health without a token is not a
-                        // 1.7 Bridge — most likely a pre-hardening helper still
-                        // bound to every network interface. Do not adopt it and
-                        // do not spawn a second Bridge onto a taken port.
-                        PluginLog.Error(
-                            "Port 9848 is held by an unauthenticated Bridge (version 1.6 or older). " +
-                            "Stop it first: launchctl unload ~/Library/LaunchAgents/com.mxkiro.bridge.plist; " +
-                            "pkill -f mxkiro-bridge — then reload the plugin.");
-                        return;
-                    }
-                }
-                catch
-                {
-                    // Not running — proceed to start
-                }
-
                 var startInfo = new ProcessStartInfo
                 {
                     FileName = bridgePath,
@@ -133,23 +129,21 @@ namespace Loupedeck.KiroMxConsolePlugin
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                 };
-
                 // Ensure ffmpeg and other tools are discoverable
                 startInfo.Environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" +
                     (Environment.GetEnvironmentVariable("PATH") ?? "");
-
                 // Per-launch shared secret for the control port
                 startInfo.Environment["KIROCAN_TOKEN"] = BridgeAuth.Token;
-
                 this._bridgeProcess = Process.Start(startInfo);
                 PluginLog.Info($"Bridge started (PID: {this._bridgeProcess?.Id})");
+                return this._bridgeProcess != null;
             }
             catch (Exception ex)
             {
                 PluginLog.Error($"Failed to start bridge: {ex.Message}");
+                return false;
             }
         }
-
         private void StopBridge()
         {
             try
@@ -169,7 +163,19 @@ namespace Loupedeck.KiroMxConsolePlugin
             this._bridgeProcess = null;
         }
 
-        private async void PollBridgeState(Object state)
+        private void OnPollTimer(Object state)
+        {
+            // Only a Bridge that passed the version/auth check is ever polled.
+            if (BridgeSupervisor.AllowsRequests)
+            {
+                this.PollBridgeState();
+            }
+            else
+            {
+                BridgeSupervisor.Tick();
+            }
+        }
+        private async void PollBridgeState()
         {
             try
             {
