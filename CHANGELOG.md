@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.7.1 — Upgrade from 1.6
+
+### Fixed
+
+**Installing over 1.6 works without a terminal**
+
+- When a 1.6 or older Bridge holds port 9848, the plugin sends it nothing. No button request and no state poll go to a Bridge that failed the version/auth check, so the misleading 404s in the plugin log are gone.
+- Every Kirocan key shows **Old bridge / Press to fix**, and Logi Options+ shows a plugin error with a **How to fix** link to the README.
+- Pressing any Kirocan key opens a **Replace Old Bridge** dialog that names the PID, folder and login item it will touch. Nothing happens without a yes.
+- **Replace Old Bridge** runs `launchctl bootout gui/<uid>/com.mxkiro.bridge`, moves `~/Library/LaunchAgents/com.mxkiro.bridge.plist` unchanged to `~/.kiro-mx/disabled-launch-agents/` so it does not come back at the next login, stops the old Bridge process, and starts the 1.7.1 Bridge on `127.0.0.1:9848`. To undo, move the plist back and log out and in.
+- **Not Now** leaves everything as it was. The keys stay blocked, and Kirocan asks again only when you press a key.
+- Once port 9848 is free (after Replace, or if the old Bridge stops by itself), the plugin starts its own Bridge within 2 seconds. No plugin reload is needed.
+- Only Kirocan's own launch agent and Bridge processes are matched, by exact plist path and label, the `@mxkiro/bridge` working directory and the `tsx src/index.ts` command line, or Kirocan's own embedded `mxkiro-bridge` executable. Any other program on 9848 is left alone and shown as **Port 9848 / in use**.
+
+**Correct process pattern in the docs**
+
+- The 1.6 standalone Bridge runs as `npm exec tsx src/index.ts` → `node …/tsx/dist/preflight.cjs … src/index.ts` from `<install dir>/packages/bridge`, under the KeepAlive launch agent `com.mxkiro.bridge`. `pkill -f mxkiro-bridge` does not match it. That advice is removed from the README, `docs/INSTALL.md` and the plugin log.
+
+The v1.7 hardening is unchanged: loopback-only control port, per-launch token, Origin/Host rejection, POST-only actions, prompt ids only, no WebSocket server, one-time iPhone upload link.
+
 ## v1.7 — Security Hardening
 
 ### Security
@@ -22,8 +42,8 @@
 - A macOS notification states what is open, for how long, and that it accepts a single upload.
 
 **Upgrading from 1.6 or older**
-- A 1.6 Bridge answers `/health` without a token, so the plugin now recognises it as foreign: it neither adopts it nor spawns a second Bridge, and logs `Port 9848 is held by an unauthenticated Bridge (version 1.6 or older)`.
-- Stop the old Bridge once before using 1.7: `launchctl unload ~/Library/LaunchAgents/com.mxkiro.bridge.plist` (only if you ever ran `scripts/install.sh`), then `pkill -f mxkiro-bridge`. See the "Upgrading from 1.6 or older" section in the README and `docs/INSTALL.md`.
+- A 1.6 Bridge answers `/health` without a token, so the plugin recognises it as foreign and does not adopt it.
+- 1.7 left those buttons dead and asked for a terminal step. Use 1.7.1, which replaces the old Bridge from a key press; see v1.7.1 above.
 
 ### Fixed
 **Prompt buttons now attach the file you are looking at**

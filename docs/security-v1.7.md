@@ -40,8 +40,8 @@ Version metadata is `1.7` in `LoupedeckPackage.yaml`; `scripts/build-release.sh`
 ## Known open issues (none weakens F1, F2 or F3)
 
 1. A second Bridge launch overwrites and then deletes the running Bridge's token file (`HttpServer.start()` has no `listening` wait or `EADDRINUSE` handler), silently breaking the Kiro state hooks. Reachable only with the dev `scripts/install.sh` KeepAlive agent plus a plugin-spawned Bridge.
-2. The foreign/pre-1.7 Bridge condition is reported only to the plugin log, so a 1.6 upgrader sees dead buttons with no on-device explanation.
-3. Upgrading from 1.6 may require the documented `launchctl unload` + `pkill -f mxkiro-bridge` terminal step.
+2. ~~The foreign/pre-1.7 Bridge condition is reported only to the plugin log, so a 1.6 upgrader sees dead buttons with no on-device explanation.~~ **Resolved in 1.7.1**: every key shows "Old bridge / Press to fix" and Logi Options+ shows a plugin error with a support link. See the upgrade test matrix below.
+3. ~~Upgrading from 1.6 may require a manual `launchctl unload` + `pkill` terminal step.~~ **Resolved in 1.7.1**: a key press opens a "Replace Old Bridge" dialog and, after a yes, the plugin boots out `com.mxkiro.bridge`, moves its plist to `~/.kiro-mx/disabled-launch-agents/`, stops the old Bridge and starts its own without a reload. The old `pkill -f mxkiro-bridge` advice never matched the 1.6 Bridge, which runs as `tsx src/index.ts`.
 
 ## Hardware verification
 
@@ -50,3 +50,20 @@ physical device, and was performed on an MX Creative Keypad with the packaged pl
 prompt buttons, snippet paste without send, the session dial, screenshot, screen record, the
 iPhone photo and video round trip through the QR code, the ghost animation driven by the
 token-authenticated `/health` poll, and the physical stop button. All passed.
+
+## Upgrade from 1.6 (v1.7.1) — test matrix
+
+Logitech's functional QA found that the v1.7 hardware pass above was done on a clean install only. These
+cases cover installing 1.7.1 over a 1.6 install whose standalone Bridge launch agent `com.mxkiro.bridge`
+is loaded and running. Cases marked *pending* need the physical device and an on-screen click, and are
+filled in by the hardware upgrade run.
+
+| Case | Setup and action | Expected | Result |
+|------|------------------|----------|--------|
+| U1 | 1.6 agent loaded (`*:9848`, `*:9847`, `/health` 200 without token). Install 1.7.1, restart Logi Plugin Service. Press a key | Plugin log shows one unauthenticated `/health` probe and then `Request … not sent`. No request reaches the old Bridge, so there are no 404s. Keys show "Old bridge / Press to fix" and Logi Options+ shows the plugin error | Pending hardware verification |
+| U2 | From U1, press a key and click **Not Now** | Keys stay blocked. No new dialog over ≥ 60 s of polling. Old agent and process untouched | Pending hardware verification |
+| U3 | Press a key and click **Replace Old Bridge** | `launchctl print gui/<uid>/com.mxkiro.bridge` exits 113 and the label is absent from `launchctl list`. The plist is in `~/.kiro-mx/disabled-launch-agents/`, the old processes are gone, and the own Bridge is on `127.0.0.1:9848` without a plugin reload. Nothing listens on 9847 | Pending hardware verification |
+| U4 | From U1 or U2, stop the old Bridge outside Kirocan (agent booted out) | Own Bridge starts within ~2 s, keys return to normal, no reload | Pending hardware verification |
+| U5 | Throughout U1–U4 | PhantomDeck's node process and its 9948 listener keep the same PID | Pending hardware verification |
+| U6 | v1.7 control-port matrix against the Bridge binary extracted from the 1.7.1 `.lplug4` | No/invalid token 401, `Origin` 403, foreign `Host` 403, GET on `/prompt` and `/session/new` 405, unknown prompt id 400, free-text body 400, single listener `127.0.0.1:9848`, nothing on 9847 | Passed |
+| U7 | Orphaned 1.6 embedded Bridge (Logi Plugin Service quit without unloading the plugin) | Identified by its executable path `…/Plugins/KiroMxConsole/bin/mxkiro-bridge` and a parent that is not the plugin, then handled like U1–U3 | Covered by code path; hardware optional, pending |

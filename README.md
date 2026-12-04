@@ -80,22 +80,50 @@ Open Logi Options+ → your MX Creative Console → Actions tab → drag actions
 
 ### Upgrading from 1.6 or older
 
-A Bridge from 1.6 or earlier listens on every network interface without a token, and it keeps port 9848 even after you install 1.7 — the new plugin then refuses to take it over and logs `Port 9848 is held by an unauthenticated Bridge`. Stop the old one once:
+Install 1.7.1 over 1.6 as usual. You do not need a terminal.
+
+A 1.6 or older Bridge has no token, listens on every network interface and may still hold port 9848. 1.7.1 detects it and never sends it a request. Until it is replaced:
+
+- Every Kirocan key shows **Old bridge / Press to fix**.
+- Logi Options+ shows a plugin error for Kirocan with a **How to fix** link to this section.
+
+Press any Kirocan key. A **Kirocan** dialog asks to replace the old bridge and lists the process (PID and folder) and the login item it will turn off.
+
+- **Replace Old Bridge**: Kirocan stops only its own launch agent `com.mxkiro.bridge` and its own old Bridge process, then starts the 1.7.1 Bridge on `127.0.0.1:9848`. The keys return to normal within about 10 seconds, with no plugin reload.
+- **Not Now** (or closing the dialog, or 2 minutes without an answer): nothing is touched. The keys stay on **Old bridge / Press to fix** and Kirocan does not ask again until you press a key.
+
+If the old Bridge stops by itself (for example you quit it), Kirocan notices within 2 seconds and starts its own Bridge.
+
+**What Replace does, exactly**
+
+1. If the login item is loaded: `launchctl bootout gui/<uid>/com.mxkiro.bridge`. launchd stops the job and its processes, and KeepAlive no longer restarts it.
+2. `~/Library/LaunchAgents/com.mxkiro.bridge.plist` is moved, unchanged, to `~/.kiro-mx/disabled-launch-agents/com.mxkiro.bridge.plist` (a timestamp is added if that file already exists). It is not edited, not deleted, and no `launchctl disable` override is written. Outside `~/Library/LaunchAgents` it does not load at the next login.
+3. Each remaining old Bridge on port 9848 gets SIGTERM, then SIGKILL after 5 seconds if it is still running. Each PID is identified again right before the signal.
+
+Only these are ever matched:
+
+- The launch agent: the exact file above, with label `com.mxkiro.bridge`, ProgramArguments `<…>/npx tsx src/index.ts` and a working directory `…/packages/bridge` whose `package.json` is `@mxkiro/bridge`.
+- The 1.6 standalone Bridge process. It is a listener on port 9848 that answers `/health` without a token. Its working directory is that `packages/bridge` folder and its command line runs `tsx src/index.ts`.
+- A 1.6 embedded Bridge left running after Logi Plugin Service quit unexpectedly: a listener on 9848 whose executable is Kirocan's own `…/Plugins/KiroMxConsole/bin/mxkiro-bridge`.
+
+Any other program on port 9848 is never touched. The keys then show **Port 9848 / in use** and Logi Options+ names the program and PID. Kirocan starts its Bridge as soon as the port is free.
+
+**The correct process pattern.** The 1.6 standalone Bridge does not run as `mxkiro-bridge`. launchd starts `npm exec tsx src/index.ts`, which runs `node …/.bin/tsx src/index.ts`, which runs `node --require …/tsx/dist/preflight.cjs --import … src/index.ts` from `<install dir>/packages/bridge`. The last process holds port 9848. That is why `pkill -f mxkiro-bridge` does not stop it, and why KeepAlive restarts it if only the process is killed.
+
+**To undo**, move `~/.kiro-mx/disabled-launch-agents/com.mxkiro.bridge.plist` back to `~/Library/LaunchAgents/` (Finder › Go › Go to Folder…) and log out and back in. Kirocan 1.7.1 will detect that Bridge again and offer to replace it.
+
+**Manual fallback** (only if the dialog cannot be used). It targets nothing but the Kirocan Bridge:
 
 ```bash
-# Only if you ever ran scripts/install.sh — it installs a KeepAlive launch agent
-launchctl unload ~/Library/LaunchAgents/com.mxkiro.bridge.plist 2>/dev/null
-rm -f ~/Library/LaunchAgents/com.mxkiro.bridge.plist
-
-# Kill any leftover Bridge process
-pkill -f mxkiro-bridge
-
-# Nothing should be listening any more
-lsof -nP -iTCP:9848 -sTCP:LISTEN
-lsof -nP -iTCP:9847 -sTCP:LISTEN
+launchctl bootout gui/$(id -u)/com.mxkiro.bridge
+mkdir -p ~/.kiro-mx/disabled-launch-agents
+mv ~/Library/LaunchAgents/com.mxkiro.bridge.plist ~/.kiro-mx/disabled-launch-agents/
+lsof -nP -iTCP:9848 -sTCP:LISTEN          # note the PID
+ps -p <PID> -o command=; lsof -a -p <PID> -d cwd   # must be tsx src/index.ts in …/packages/bridge
+kill <PID>
 ```
 
-Then reload the plugin (restart Logi Options+). The 1.7 Bridge starts itself, bound to `127.0.0.1` only.
+Kirocan starts its own Bridge within 2 seconds of the port becoming free.
 
 ### Prerequisites (.lplug4 install)
 
