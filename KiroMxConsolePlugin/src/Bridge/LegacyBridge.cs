@@ -348,6 +348,13 @@ namespace Loupedeck.KiroMxConsolePlugin
             {
                 var (exit, _) = RunTool(Launchctl, new[] { "bootout", AgentTarget }, 15000);
                 PluginLog.Info($"launchctl bootout {AgentTarget} exited {exit}");
+
+                // bootout returns before launchd has finished removing the job.
+                var unloadDeadline = DateTime.UtcNow.AddSeconds(10);
+                while (IsAgentLoaded() && DateTime.UtcNow < unloadDeadline)
+                {
+                    Thread.Sleep(250);
+                }
                 if (IsAgentLoaded())
                 {
                     failureReason = $"the login item {AgentLabel} could not be stopped";
