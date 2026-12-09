@@ -2,42 +2,30 @@
   "version": 1,
   "sets": {
     "ghost-walk-christmas": {
-      "source": "assets/ghost_icon_new_new.png (placeholder hat)",
-      "placeholder": true,
-      "sha256": "cccf950407beb2cd8ee2963ed9a42a150f99dd75aa1be7e092b75902864bb058",
-      "background": "#9145fd"
+      "source": "assets/christmas/ghost_icon_new_new.png",
+      "placeholder": false,
+      "sha256": "8694e259640591738f812453756e0cb40e4e5ec53ab72bbaee9981cbd771cddc",
+      "background": "#9044fe"
     },
     "ghost-walk-worried-christmas": {
-      "source": "assets/ghost_icon_worried.png (placeholder hat)",
-      "placeholder": true,
-      "sha256": "30b34081ebb59605ce4c48b6e8bd085e703c1b4275c6affdebb69883dd5ab44e",
-      "background": "#9045fb"
+      "source": "assets/christmas/ghost_icon_worried.png",
+      "placeholder": false,
+      "sha256": "d624e8424f016b2fc3e916f1d9009d5e78e11a91dad1ff7cad1180541103dc43",
+      "background": "#9044fd"
     },
     "ghost-walk-fire-christmas": {
-      "source": "assets/ghost_icon_onfire_new.png (placeholder hat)",
-      "placeholder": true,
-      "sha256": "424f1fb09ac63a2360df901dad59fd2f0e4efcdf3b8b4be999423520c0f5529b",
-      "background": "#9444fc"
+      "source": "assets/christmas/ghost_icon_onfire_new.png",
+      "placeholder": false,
+      "sha256": "e6df853ee99df6951b8330122e8386a215e0daf46dfbb59185658c0fa9903296",
+      "background": "#9343fe"
     }
   },
   "keys": {
-    "page-1": {
-      "source": "assets/christmas/keys/page-1.png (placeholder)",
-      "placeholder": true,
-      "sha256": "255e26014b2e31a9a7410b8d5b5b0824089656d7d53cd7cb0454f1f80a34ec46",
-      "centre": "#0f4a2a"
-    },
-    "page-2": {
-      "source": "assets/christmas/keys/page-2.png (placeholder)",
-      "placeholder": true,
-      "sha256": "1c59220ac791af4aa1d25c858691e7c218cb77b0208acf393f2603a9644bc12a",
-      "centre": "#7a1414"
-    },
-    "page-3": {
-      "source": "assets/christmas/keys/page-3.png (placeholder)",
-      "placeholder": true,
-      "sha256": "7b71b81561faaa2f9ca9aacf901ecef676988f419963d43e94fb504aa9c6748f",
-      "centre": "#2a1352"
+    "ScreenshotToChat": {
+      "source": "assets/christmas/keys/ScreenshotToChat.png",
+      "sha256": "e20865a4122ff11493925dcf6b206820179f69380cc7033883a95c9202d6d469",
+      "size": 116,
+      "warnings": []
     }
   }
 }

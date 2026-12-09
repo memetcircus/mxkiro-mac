@@ -85,13 +85,18 @@ to 10 s for the job to go away before it moves the plist. The second run (U3) pa
 change in 1.8 is the removal of the `defaults write com.apple.screencapture show-thumbnail` call; the control
 port code is unchanged. Results are filled in by the art and hardware runs.
 
+Art-run package: `Kirocan-for-Mac.lplug4` 1.8, 28,287,208 bytes, SHA-256
+`a56fef4892e017f9fc1a91f3203e4d97c30aa49febef0a92a03d1c19c1aece0e`; six sprite sets of 270 tiles and
+one key face (ScreenshotToChat). Packaged Bridge `bin/mxkiro-bridge` SHA-256
+`1eaa05d4bcf7e01cc8b154d2ec863133150a3bf0809f501b8be550d204017ee3`.
+
 | Case | Setup and action | Expected | Result |
 |------|------------------|----------|--------|
 | C1 | Second Mac or second macOS account without `~/Projects/mxkiro`. Install the 1.8 `.lplug4` through Logi Options+, press a prompt key | The ghost walks. `KiroMxConsole.log` shows `Found sprites at: …/Plugins/KiroMxConsole/sprites/tiles/ghost-walk-christmas` (and the other five sets), none under `Projects/mxkiro` | Pending |
-| C2 | Same install, page 1 and page 3 assigned in README order, during 1 Dec – 6 Jan | Hat and snow walk across all 9 keys with aligned tiles; snow falls downward throughout, also when the ghost turns around and at the loop point | Pending |
+| C2 | Same install, page 1 and page 3 assigned in README order, during 1 Dec – 6 Jan | Hat and snow walk across all 9 keys with aligned tiles; snow falls downward throughout, also when the ghost turns around and at the loop point | Previews from the packaged tiles (art run): hat on all three ghosts, snow falls downward in every frame including the 14→15 turn and 29→0, no seams. Device check pending |
 | C3 | Main Mac, long session (worried, then fire) | Worried and fire ghosts also wear the hat with snow; switches happen at the start of a walk loop as before | Pending |
 | C4 | `dotnet run --project scripts/verify-season` | 30 Nov 23:59:59 normal, 1 Dec 00:00 Christmas, 6 Jan 23:59:59 Christmas, 7 Jan 00:00 normal, for every health level and for the key faces of pages 1–3; one redraw event at each window edge and none in between | Passed in the build loop (all six dates, four levels); key faces and redraw events passed in the label loop |
-| C5 | v1.7 control-port matrix against the Bridge binary in the 1.8 package | No/invalid token 401, `Origin` 403, foreign `Host` 403, GET on `/prompt` and `/session/new` 405, unknown prompt id 400, free-text body 400, single listener `127.0.0.1:9848`, nothing on 9847 | Pending |
+| C5 | v1.7 control-port matrix against the Bridge binary in the 1.8 package | No/invalid token 401, `Origin` 403, foreign `Host` 403, GET on `/prompt` and `/session/new` 405, unknown prompt id 400, free-text body 400, single listener `127.0.0.1:9848`, nothing on 9847 | Deferred to the hardware run: the user's running Bridge holds 127.0.0.1:9848 (the port is fixed), so the packaged Bridge cannot bind it without stopping theirs. Run against the installed `…/Plugins/KiroMxConsole/bin/mxkiro-bridge` with the SHA-256 above. The only Bridge change since 1.7.1 removes the `defaults write` line |
 | C6 | U1–U3 re-run with 1.8 over the 1.6 test setup | Same results as U1–U3 above | Pending |
 | C7 | Screenshot press on a Mac with the floating thumbnail on (`defaults read com.apple.screencapture show-thumbnail` absent or 1) | The image attaches to the Kiro chat input after about 5 s; `show-thumbnail` is not written by Kirocan | Pending |
 | C8 | Same install as C1, during 1 Dec – 6 Jan, Bridge idle | Each action with a face in the package (the build prints the list) shows that image, lettering readable on the LCD; every other key shows its usual Logi label. Pressing a page 1 or page 3 key replaces the faces with the walking ghost, and they come back when it stops. Saved key assignments are intact. `KiroMxConsole.log` shows `Found Christmas key faces at: …/Plugins/KiroMxConsole/sprites/keys/christmas (N)` | Pending |
