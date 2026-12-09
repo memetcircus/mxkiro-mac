@@ -24,13 +24,14 @@ namespace Loupedeck.KiroMxConsolePlugin
         private Int32 _currentFrame;
         private Boolean _isRunning;
 
-        // Cached sprite data: [frame * TileCount + tile] = byte[]
-        private Byte[][] _frameData;           // normal ghost
-        private Byte[][] _frameDataWorried;    // worried ghost (60-75%)
-        private Byte[][] _frameDataFire;       // critical/fire ghost (75%+)
+        // Sprite sets the plugin loads. The Christmas sets are optional; without them
+        // the normal set for the same health level plays.
+        private static readonly String[] NormalSets = { "ghost-walk", "ghost-walk-worried", "ghost-walk-fire" };
+        private static readonly String[] ChristmasSets = { "ghost-walk-christmas", "ghost-walk-worried-christmas", "ghost-walk-fire-christmas" };
+
+        // Cached sprite data per set name: [frame * TileCount + tile] = byte[]
+        private readonly Dictionary<String, Byte[][]> _sets = new Dictionary<String, Byte[][]>();
         private Boolean _spritesLoaded;
-        private Boolean _worriedLoaded;
-        private Boolean _fireLoaded;
 
         // Subscribers that need to redraw when frame changes
         private readonly List<Action> _subscribers = new List<Action>();
@@ -57,29 +58,29 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                var normalPath = this.FindSpritesPath("ghost-walk");
-                if (!String.IsNullOrEmpty(normalPath))
+                foreach (var set in NormalSets)
                 {
-                    this._frameData = this.LoadSpriteSet(normalPath);
-                    this._spritesLoaded = this._frameData != null;
+                    this.TryLoadSet(set);
                 }
-                else
+
+                this._spritesLoaded = this._sets.ContainsKey("ghost-walk");
+                if (!this._spritesLoaded)
                 {
                     PluginLog.Warning("👻 Normal sprites not found — animation disabled");
                 }
 
-                var worriedPath = this.FindSpritesPath("ghost-walk-worried");
-                if (!String.IsNullOrEmpty(worriedPath))
+                var christmasMissing = new List<String>();
+                foreach (var set in ChristmasSets)
                 {
-                    this._frameDataWorried = this.LoadSpriteSet(worriedPath);
-                    this._worriedLoaded = this._frameDataWorried != null;
+                    if (!this.TryLoadSet(set))
+                    {
+                        christmasMissing.Add(set);
+                    }
                 }
 
-                var firePath = this.FindSpritesPath("ghost-walk-fire");
-                if (!String.IsNullOrEmpty(firePath))
+                if (christmasMissing.Count > 0)
                 {
-                    this._frameDataFire = this.LoadSpriteSet(firePath);
-                    this._fireLoaded = this._frameDataFire != null;
+                    PluginLog.Info($"👻 Christmas sprites missing ({String.Join(", ", christmasMissing)}) — normal sprites play in the Christmas window");
                 }
             }
             catch (Exception ex)
@@ -154,6 +155,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// Sprite set transitions only happen at frame 0 to avoid mid-animation jumps.
         /// </summary>
         private String _activeHealthLevel = "normal";
+        private Boolean _activeChristmas;
 
         public Byte[] GetTileData(Int32 tileIndex)
         {
@@ -164,17 +166,18 @@ namespace Loupedeck.KiroMxConsolePlugin
             if (this._currentFrame == 0)
             {
                 this._activeHealthLevel = KiroMxConsolePlugin.HealthLevel;
+                this._activeChristmas = SeasonalTheme.IsChristmasNow();
             }
 
             var dataIndex = this._currentFrame * TileCount + tileIndex;
 
-            // Select sprite set based on locked health level
-            Byte[][] activeSet = this._activeHealthLevel switch
+            // Select sprite set from the locked health level and season, falling back
+            // to the normal-season set for that level, then to the normal ghost
+            if (!this._sets.TryGetValue(SeasonalTheme.SpriteSetName(this._activeHealthLevel, this._activeChristmas), out var activeSet)
+                && !this._sets.TryGetValue(SeasonalTheme.SpriteSetName(this._activeHealthLevel, false), out activeSet))
             {
-                "critical" when this._fireLoaded => this._frameDataFire,
-                "worried" when this._worriedLoaded => this._frameDataWorried,
-                _ => this._frameData,
-            };
+                activeSet = this._sets["ghost-walk"];
+            }
 
             if (dataIndex >= activeSet.Length) return null;
             return activeSet[dataIndex];
@@ -199,6 +202,18 @@ namespace Loupedeck.KiroMxConsolePlugin
                 try { sub(); }
                 catch { /* Ignore subscriber errors */ }
             }
+        }
+
+        private Boolean TryLoadSet(String set)
+        {
+            var path = this.FindSpritesPath(set);
+            if (String.IsNullOrEmpty(path)) return false;
+
+            var data = this.LoadSpriteSet(path);
+            if (data == null) return false;
+
+            this._sets[set] = data;
+            return true;
         }
 
         private Byte[][] LoadSpriteSet(String spritesPath)
@@ -253,10 +268,23 @@ namespace Loupedeck.KiroMxConsolePlugin
                 // Assembly location not available
             }
 
+            // Assembly.Location can be null inside Logi Plugin Service, so also name the
+            // installed package folder explicitly (same guard as KnownBridgePaths), and
+            // the build output a development .link file points at. There is deliberately
+            // no fallback into a source checkout: sprites come from the package or the
+            // build output, the same way on every Mac.
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (!String.IsNullOrEmpty(home))
             {
-                candidates.Add(Path.Combine(home, "Projects", "mxkiro", "assets", "sprites", "tiles", subdir));
+                var pluginsDir = Path.Combine(home, "Library", "Application Support", "Logi", "LogiPluginService", "Plugins");
+                candidates.Add(Path.Combine(pluginsDir, "KiroMxConsole", "sprites", "tiles", subdir));
+
+                var linkTarget = ReadPluginLinkTarget(Path.Combine(pluginsDir, "KiroMxConsolePlugin.link"));
+                if (!String.IsNullOrEmpty(linkTarget))
+                {
+                    candidates.Add(Path.Combine(linkTarget, "sprites", "tiles", subdir));
+                }
+
                 candidates.Add(Path.Combine(home, ".kiro-mx", "sprites", subdir));
             }
 
@@ -276,7 +304,26 @@ namespace Loupedeck.KiroMxConsolePlugin
                 }
             }
 
+            PluginLog.Warning($"👻 Sprites '{subdir}' not found. Tried: {String.Join("; ", candidates)}");
             return null;
+        }
+
+        /// <summary>
+        /// Build output directory named by a development .link file (written by the
+        /// csproj PostBuild target), or null when there is no link.
+        /// </summary>
+        private static String ReadPluginLinkTarget(String linkFile)
+        {
+            try
+            {
+                if (!File.Exists(linkFile)) return null;
+                var target = File.ReadAllText(linkFile).Trim().TrimEnd('\\', '/');
+                return String.IsNullOrEmpty(target) ? null : target;
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 }

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "sets": {
+    "ghost-walk-christmas": {
+      "source": "assets/ghost_icon_new_new.png (placeholder hat)",
+      "placeholder": true,
+      "sha256": "cccf950407beb2cd8ee2963ed9a42a150f99dd75aa1be7e092b75902864bb058",
+      "background": "#9145fd"
+    },
+    "ghost-walk-worried-christmas": {
+      "source": "assets/ghost_icon_worried.png (placeholder hat)",
+      "placeholder": true,
+      "sha256": "30b34081ebb59605ce4c48b6e8bd085e703c1b4275c6affdebb69883dd5ab44e",
+      "background": "#9045fb"
+    },
+    "ghost-walk-fire-christmas": {
+      "source": "assets/ghost_icon_onfire_new.png (placeholder hat)",
+      "placeholder": true,
+      "sha256": "424f1fb09ac63a2360df901dad59fd2f0e4efcdf3b8b4be999423520c0f5529b",
+      "background": "#9444fc"
+    }
+  }
+}

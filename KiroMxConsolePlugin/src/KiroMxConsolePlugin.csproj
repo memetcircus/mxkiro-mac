@@ -40,6 +40,26 @@
     <Message Text="✅ Package files copied to $(OutputPath)..\" Importance="High" />
   </Target>
 
+  <!-- Ghost sprite tiles ship inside the package at sprites/tiles/<set>/, where
+       GhostAnimationManager looks first. Only the sets the plugin loads are copied.
+       Missing sets copy nothing; build-release.sh checks completeness. -->
+  <Target Name="CopySprites" AfterTargets="PostBuildEvent">
+    <PropertyGroup>
+      <SpriteTilesDir>$(MSBuildThisFileDirectory)..\..\assets\sprites\tiles\</SpriteTilesDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <SpriteFiles Include="$(SpriteTilesDir)ghost-walk\frame-*.png" Set="ghost-walk" />
+      <SpriteFiles Include="$(SpriteTilesDir)ghost-walk-worried\frame-*.png" Set="ghost-walk-worried" />
+      <SpriteFiles Include="$(SpriteTilesDir)ghost-walk-fire\frame-*.png" Set="ghost-walk-fire" />
+      <SpriteFiles Include="$(SpriteTilesDir)ghost-walk-christmas\frame-*.png" Set="ghost-walk-christmas" />
+      <SpriteFiles Include="$(SpriteTilesDir)ghost-walk-worried-christmas\frame-*.png" Set="ghost-walk-worried-christmas" />
+      <SpriteFiles Include="$(SpriteTilesDir)ghost-walk-fire-christmas\frame-*.png" Set="ghost-walk-fire-christmas" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SpriteFiles)"
+          DestinationFolder="$(OutputPath)..\sprites\tiles\%(SpriteFiles.Set)"
+          SkipUnchangedFiles="true" />
+    <Message Text="👻 Copied @(SpriteFiles->Count()) sprite tiles to $(OutputPath)..\sprites\tiles\" Importance="High" />
+  </Target>
   <Target Name="CopyBridgeBinary" AfterTargets="PostBuildEvent">
     <Message Text="📦 Copying Bridge binary..." Importance="High" />
     <Copy Condition="Exists('$(BaseOutputPath)mxkiro-bridge')"
@@ -47,7 +67,9 @@
           DestinationFiles="$(OutputPath)mxkiro-bridge" />
   </Target>
 
-  <Target Name="PostBuild" AfterTargets="PostBuildEvent">
+  <!-- Set SkipPluginLink=true for builds that must not repoint or reload the installed
+       plugin (worktrees, release builds on a machine with a packaged install). -->
+  <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(SkipPluginLink)' != 'true'">
     <Exec Condition="$(OS) == 'Windows_NT'" Command="echo $(BaseOutputPath)$(Configuration)\ &gt; &quot;$(PluginDir)$(ProjectName).link&quot;" />
     <Exec Condition="$(OS) != 'Windows_NT'" Command="echo $(BaseOutputPath)$(Configuration)\ &gt; $(PluginDir)$(ProjectName).link" />
     <Message Text="🔨 Created plugin link at: $(PluginDir)$(ProjectName).link" Importance="High" />
@@ -61,8 +83,8 @@
   <Target Name="PluginClean" AfterTargets="CoreClean">
     <Message Text="🧹 Cleaning up plugin link file and output directories..." Importance="High" />
 
-    <Delete Condition="$(OS) == 'Windows_NT'" Files="$(PluginDir)$(ProjectName).link" />
-    <Exec Condition="$(OS) != 'Windows_NT'" Command="rm -f $(PluginDir)$(ProjectName).link" />
+    <Delete Condition="$(OS) == 'Windows_NT' And '$(SkipPluginLink)' != 'true'" Files="$(PluginDir)$(ProjectName).link" />
+    <Exec Condition="$(OS) != 'Windows_NT' And '$(SkipPluginLink)' != 'true'" Command="rm -f $(PluginDir)$(ProjectName).link" />
 
     <RemoveDir Directories="$(OutputPath)..\" />
 

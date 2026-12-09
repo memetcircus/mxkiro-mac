@@ -6,18 +6,22 @@
  * - Ghost face expression variants
  * - Fire/burning animation frames
  * - Button background templates
+ * - Christmas Edition walk sets (Santa hat art + code-drawn snow)
  * 
- * Run: npx tsx scripts/generate-sprites.ts
+ * Run: npx tsx scripts/generate-sprites.ts [--christmas-only] [--christmas-placeholder]
  */
 
-import { createCanvas, loadImage, CanvasRenderingContext2D } from 'canvas';
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { createCanvas, loadImage, Canvas, CanvasRenderingContext2D, Image } from 'canvas';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 const CANVAS_SIZE = 360; // 3x3 grid, each tile 120px
 const TILE_SIZE = 120;
 const FRAME_COUNT = 30;
-const OUTPUT_DIR = join(import.meta.dirname, '..', 'assets', 'sprites');
+const REPO_DIR = join(import.meta.dirname, '..');
+const ASSETS_DIR = join(REPO_DIR, 'assets');
+const OUTPUT_DIR = join(ASSETS_DIR, 'sprites');
 
 // Ensure output directories exist
 mkdirSync(join(OUTPUT_DIR, 'ghost-walk'), { recursive: true });
@@ -156,6 +160,69 @@ function drawCircle(ctx: CanvasRenderingContext2D, x: number, y: number, r: numb
 
 // --- Ghost Walk Animation ---
 
+const WALK_GHOST_SIZE = CANVAS_SIZE * 0.75;
+const WALK_GHOST_Y = (CANVAS_SIZE - WALK_GHOST_SIZE) / 2;
+
+/**
+ * Draw the walking ghost for one frame: left→right on frames 0-14, then mirrored
+ * right→left on frames 15-29, with a slight vertical bob. Shared by the normal
+ * and Christmas sets so both move identically.
+ */
+function drawWalkGhost(
+  ctx: CanvasRenderingContext2D,
+  ghostImg: Image | Canvas,
+  frame: number,
+): void {
+  const ghostSize = WALK_GHOST_SIZE;
+  const ghostY = WALK_GHOST_Y;
+  const totalTravel = CANVAS_SIZE + ghostSize;
+  const halfFrames = FRAME_COUNT / 2;
+
+  const isFirstHalf = frame < halfFrames;
+  const localFrame = isFirstHalf ? frame : frame - halfFrames;
+  const progress = localFrame / halfFrames;
+
+  // Slight vertical bob
+  const bobY = Math.sin(progress * Math.PI * 2) * 6;
+
+  if (isFirstHalf) {
+    // First half: ghost enters from LEFT, exits RIGHT (as-is)
+    const ghostX = -ghostSize + progress * totalTravel;
+    ctx.drawImage(ghostImg, ghostX, ghostY + bobY, ghostSize, ghostSize);
+  } else {
+    // Second half: ghost enters from RIGHT, exits LEFT (mirrored horizontally)
+    const ghostX = CANVAS_SIZE - progress * totalTravel;
+    ctx.save();
+    ctx.translate(ghostX + ghostSize, ghostY + bobY);
+    ctx.scale(-1, 1);
+    ctx.drawImage(ghostImg, 0, 0, ghostSize, ghostSize);
+    ctx.restore();
+  }
+}
+
+/** Save a full 360x360 frame and its 3x3 split into 120x120 tiles (tile = row * 3 + col). */
+function writeFrameAndTiles(canvas: Canvas, outSubdir: string, frame: number): void {
+  const buffer = canvas.toBuffer('image/png');
+  writeFileSync(join(OUTPUT_DIR, outSubdir, `frame-${String(frame).padStart(2, '0')}.png`), buffer);
+
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const tileCanvas = createCanvas(TILE_SIZE, TILE_SIZE);
+      const tileCtx = tileCanvas.getContext('2d');
+      const srcX = col * TILE_SIZE;
+      const srcY = row * TILE_SIZE;
+      tileCtx.drawImage(canvas, srcX, srcY, TILE_SIZE, TILE_SIZE, 0, 0, TILE_SIZE, TILE_SIZE);
+
+      const tileIndex = row * 3 + col;
+      const tileBuffer = tileCanvas.toBuffer('image/png', { compressionLevel: 9 });
+      writeFileSync(
+        join(OUTPUT_DIR, 'tiles', outSubdir, `frame-${String(frame).padStart(2, '0')}-tile-${tileIndex}.png`),
+        tileBuffer
+      );
+    }
+  }
+}
+
 async function generateGhostWalkFrames(
   iconFile: string,
   bgColor: string,
@@ -163,17 +230,12 @@ async function generateGhostWalkFrames(
 ): Promise<void> {
   console.log(`👻 Generating ghost walk animation (${outSubdir})...`);
 
-  const ghostIconPath = join(import.meta.dirname, '..', 'assets', iconFile);
+  const ghostIconPath = join(ASSETS_DIR, iconFile);
   const ghostImg = await loadImage(ghostIconPath);
 
   // Output dirs
   mkdirSync(join(OUTPUT_DIR, outSubdir), { recursive: true });
   mkdirSync(join(OUTPUT_DIR, 'tiles', outSubdir), { recursive: true });
-
-  const ghostSize = CANVAS_SIZE * 0.75;
-  const ghostY = (CANVAS_SIZE - ghostSize) / 2;
-  const totalTravel = CANVAS_SIZE + ghostSize;
-  const halfFrames = FRAME_COUNT / 2;
 
   for (let frame = 0; frame < FRAME_COUNT; frame++) {
     const canvas = createCanvas(CANVAS_SIZE, CANVAS_SIZE);
@@ -183,53 +245,369 @@ async function generateGhostWalkFrames(
     ctx.fillStyle = bgColor;
     ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-    const isFirstHalf = frame < halfFrames;
-    const localFrame = isFirstHalf ? frame : frame - halfFrames;
-    const progress = localFrame / halfFrames;
-
-    // Slight vertical bob
-    const bobY = Math.sin(progress * Math.PI * 2) * 6;
-
-    if (isFirstHalf) {
-      // First half: ghost enters from LEFT, exits RIGHT (as-is)
-      const ghostX = -ghostSize + progress * totalTravel;
-      ctx.drawImage(ghostImg, ghostX, ghostY + bobY, ghostSize, ghostSize);
-    } else {
-      // Second half: ghost enters from RIGHT, exits LEFT (mirrored horizontally)
-      const ghostX = CANVAS_SIZE - progress * totalTravel;
-      ctx.save();
-      ctx.translate(ghostX + ghostSize, ghostY + bobY);
-      ctx.scale(-1, 1);
-      ctx.drawImage(ghostImg, 0, 0, ghostSize, ghostSize);
-      ctx.restore();
-    }
-
-    // Save full frame
-    const buffer = canvas.toBuffer('image/png');
-    writeFileSync(join(OUTPUT_DIR, outSubdir, `frame-${String(frame).padStart(2, '0')}.png`), buffer);
-
-    // Split into 3x3 tiles
-    for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 3; col++) {
-        const tileCanvas = createCanvas(TILE_SIZE, TILE_SIZE);
-        const tileCtx = tileCanvas.getContext('2d');
-        const srcX = col * TILE_SIZE;
-        const srcY = row * TILE_SIZE;
-        tileCtx.drawImage(canvas, srcX, srcY, TILE_SIZE, TILE_SIZE, 0, 0, TILE_SIZE, TILE_SIZE);
-
-        const tileIndex = row * 3 + col;
-        const tileBuffer = tileCanvas.toBuffer('image/png', { compressionLevel: 9 });
-        writeFileSync(
-          join(OUTPUT_DIR, 'tiles', outSubdir, `frame-${String(frame).padStart(2, '0')}-tile-${tileIndex}.png`),
-          tileBuffer
-        );
-      }
-    }
+    drawWalkGhost(ctx, ghostImg, frame);
+    writeFrameAndTiles(canvas, outSubdir, frame);
   }
 
   console.log(`   ✅ ${FRAME_COUNT} frames + ${FRAME_COUNT * 9} tiles generated`);
 }
 
+// --- Christmas Edition ---
+//
+// Input contract (user-supplied art, drawn from the matching base image):
+//   assets/christmas/ghost_icon_new_new.png   → ghost-walk-christmas
+//   assets/christmas/ghost_icon_worried.png   → ghost-walk-worried-christmas
+//   assets/christmas/ghost_icon_onfire_new.png → ghost-walk-fire-christmas
+// Rules (a violation fails that set and names the file and rule):
+//   1. PNG, square, at least 1024x1024, fully opaque.
+//   2. Same framing as the base: the ghost's white body in the lower half keeps the
+//      base's size and position (within 24 px at 2048; flames and hat may change).
+//   3. The hat stays inside the image: only background within 16 px (scaled to the
+//      input size) of every edge.
+//   4. Flat background: every border pixel within 16 per RGB channel of the
+//      per-channel median of that border ring. No painted snow; snow is code.
+//   5. A plain Santa hat on the head (judged by eye in the previews).
+
+const CHRISTMAS_DIR = join(ASSETS_DIR, 'christmas');
+const MANIFEST_PATH = join(OUTPUT_DIR, 'tiles', 'christmas-manifest.json');
+const BORDER_TOLERANCE = 16;
+const FRAMING_TOLERANCE = 24; // px at 2048, scaled
+
+const CHRISTMAS_SETS = [
+  { file: 'ghost_icon_new_new.png', outSubdir: 'ghost-walk-christmas' },
+  { file: 'ghost_icon_worried.png', outSubdir: 'ghost-walk-worried-christmas' },
+  { file: 'ghost_icon_onfire_new.png', outSubdir: 'ghost-walk-fire-christmas' },
+];
+
+type RGB = [number, number, number];
+
+interface ChristmasManifest {
+  version: 1;
+  sets: Record<string, { source: string; placeholder: boolean; sha256: string; background: string }>;
+}
+
+class ContractError extends Error {}
+
+function sha256(path: string): string {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+function toHex([r, g, b]: RGB): string {
+  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+function imageToCanvas(img: Image | Canvas): Canvas {
+  const canvas = createCanvas(img.width, img.height);
+  canvas.getContext('2d').drawImage(img, 0, 0);
+  return canvas;
+}
+
+function borderMargin(side: number): number {
+  return Math.max(1, Math.round((BORDER_TOLERANCE * side) / 2048));
+}
+
+/** Per-channel median of the border ring and the largest channel deviation from it. */
+function sampleBorder(data: Uint8ClampedArray, side: number): { bg: RGB; maxDeviation: number; worst: string } {
+  const margin = borderMargin(side);
+  const channels: number[][] = [[], [], []];
+  const ring: number[] = [];
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      if (x >= margin && x < side - margin && y >= margin && y < side - margin) continue;
+      const i = (y * side + x) * 4;
+      ring.push(i);
+      channels[0].push(data[i]);
+      channels[1].push(data[i + 1]);
+      channels[2].push(data[i + 2]);
+    }
+  }
+  const bg = channels.map((c) => {
+    c.sort((a, b) => a - b);
+    return c[c.length >> 1];
+  }) as RGB;
+
+  let maxDeviation = 0;
+  let worst = '';
+  for (const i of ring) {
+    const d = Math.max(Math.abs(data[i] - bg[0]), Math.abs(data[i + 1] - bg[1]), Math.abs(data[i + 2] - bg[2]));
+    if (d > maxDeviation) {
+      maxDeviation = d;
+      const p = i / 4;
+      worst = `(${p % side}, ${Math.floor(p / side)})`;
+    }
+  }
+  return { bg, maxDeviation, worst };
+}
+
+/**
+ * Bounding box of the ghost's white body in the lower half of the image. Coloured
+ * parts (flames, hat) are ignored so the check measures the ghost itself.
+ */
+function lowerHalfBodyBox(data: Uint8ClampedArray, side: number): { x0: number; x1: number; y1: number } {
+  let x0 = side, x1 = -1, y1 = -1;
+  for (let y = side >> 1; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const i = (y * side + x) * 4;
+      if (data[i] >= 200 && data[i + 1] >= 200 && data[i + 2] >= 200) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  return { x0, x1, y1 };
+}
+
+/** Enforce contract rules 1-4 on a Christmas input. Returns the sampled background. */
+function checkChristmasInput(input: Canvas, base: Canvas, label: string): RGB {
+  const side = input.width;
+  if (input.width !== input.height) {
+    throw new ContractError(`${label}: rule 1 (square) — image is ${input.width}x${input.height}`);
+  }
+  if (side < 1024) {
+    throw new ContractError(`${label}: rule 1 (at least 1024x1024) — image is ${side}x${side}`);
+  }
+  const data = input.getContext('2d').getImageData(0, 0, side, side).data;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 255) {
+      const p = (i - 3) / 4;
+      throw new ContractError(`${label}: rule 1 (fully opaque) — alpha ${data[i]} at (${p % side}, ${Math.floor(p / side)})`);
+    }
+  }
+
+  const { bg, maxDeviation, worst } = sampleBorder(data, side);
+  if (maxDeviation > BORDER_TOLERANCE) {
+    throw new ContractError(
+      `${label}: rule 3/4 (only flat background within ${borderMargin(side)} px of every edge) — ` +
+      `pixel at ${worst} differs from background ${toHex(bg)} by ${maxDeviation} (limit ${BORDER_TOLERANCE})`
+    );
+  }
+
+  // Rule 2: compare the body/tail box with the base at the same scale
+  const baseScaled = createCanvas(side, side);
+  baseScaled.getContext('2d').drawImage(base, 0, 0, side, side);
+  const baseData = baseScaled.getContext('2d').getImageData(0, 0, side, side).data;
+  const a = lowerHalfBodyBox(data, side);
+  const b = lowerHalfBodyBox(baseData, side);
+  const tolerance = Math.round((FRAMING_TOLERANCE * side) / 2048);
+  const off = Math.max(Math.abs(a.x0 - b.x0), Math.abs(a.x1 - b.x1), Math.abs(a.y1 - b.y1));
+  if (off > tolerance) {
+    throw new ContractError(
+      `${label}: rule 2 (same framing as the base) — lower-half white body x ${a.x0}-${a.x1}, bottom ${a.y1}; ` +
+      `base x ${b.x0}-${b.x1}, bottom ${b.y1} (off by ${off} px, limit ${tolerance})`
+    );
+  }
+  return bg;
+}
+
+/**
+ * TEMPORARY placeholder hat for pipeline testing only. Crude on purpose and marked
+ * "TEMP"; build-release.sh refuses to package sets generated with it.
+ */
+function drawPlaceholderHat(base: Canvas): Canvas {
+  const side = base.width;
+  const s = side / 2048;
+  const canvas = imageToCanvas(base);
+  const ctx = canvas.getContext('2d');
+  const cx = 1040 * s;
+  const bandY = 640 * s;
+
+  ctx.fillStyle = '#d42a2a';
+  ctx.beginPath();
+  ctx.moveTo(cx - 330 * s, bandY);
+  ctx.lineTo(cx + 330 * s, bandY);
+  ctx.lineTo(cx + 260 * s, 220 * s);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(cx - 360 * s, bandY - 40 * s, 720 * s, 120 * s);
+  ctx.beginPath();
+  ctx.arc(cx + 260 * s, 220 * s, 80 * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#d42a2a';
+  ctx.font = `bold ${Math.round(96 * s)}px Arial`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('TEMP', cx, bandY + 20 * s);
+  return canvas;
+}
+
+/**
+ * Key out the flat background so snow behind the ghost stays visible. Pixels within
+ * the border tolerance become transparent; a soft ramp up to 3x that keeps edges smooth.
+ */
+function keyOutBackground(input: Canvas, bg: RGB): Canvas {
+  const side = input.width;
+  const out = imageToCanvas(input);
+  const ctx = out.getContext('2d');
+  const image = ctx.getImageData(0, 0, side, side);
+  const d = image.data;
+  const lo = BORDER_TOLERANCE;
+  const hi = BORDER_TOLERANCE * 3;
+  for (let i = 0; i < d.length; i += 4) {
+    const dist = Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
+    if (dist <= lo) d[i + 3] = 0;
+    else if (dist < hi) d[i + 3] = Math.round((255 * (dist - lo)) / (hi - lo));
+  }
+  ctx.putImageData(image, 0, 0);
+  return out;
+}
+
+// --- Snow ---
+// Same seed for every Christmas set, so a health switch at frame 0 never moves a flake.
+// Every flake falls exactly one wrap height per 30-frame loop (frame 30 == frame 0) and
+// sways with an integer period, so the loop is seamless. Snow is drawn in canvas space,
+// outside the ghost's mirror transform, so it always falls straight down.
+
+const SNOW_SEED = 0x6b69726f; // "kiro"
+const SNOW_COLUMNS = 7;
+const SNOW_ROWS = 4;
+const SNOW_RADII = [2.5, 3.5, 5];
+const SNOW_ALPHAS = [0.7, 0.85, 1.0];
+const SNOW_R_MAX = Math.max(...SNOW_RADII);
+const SNOW_WRAP = CANVAS_SIZE + 2 * SNOW_R_MAX;
+
+interface Flake { x0: number; y0: number; r: number; alpha: number; sway: number; m: number; phase: number }
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeSnowflakes(): Flake[] {
+  const rand = mulberry32(SNOW_SEED);
+  const flakes: Flake[] = [];
+  for (let row = 0; row < SNOW_ROWS; row++) {
+    for (let col = 0; col < SNOW_COLUMNS; col++) {
+      const size = Math.floor(rand() * SNOW_RADII.length);
+      flakes.push({
+        x0: ((col + rand()) * CANVAS_SIZE) / SNOW_COLUMNS,
+        y0: ((row + rand()) * SNOW_WRAP) / SNOW_ROWS,
+        r: SNOW_RADII[size],
+        alpha: SNOW_ALPHAS[size],
+        sway: 3 + rand() * 3,
+        m: 1 + Math.floor(rand() * 2),
+        phase: rand() * Math.PI * 2,
+      });
+    }
+  }
+  return flakes;
+}
+
+const SNOWFLAKES = makeSnowflakes();
+
+function drawSnow(ctx: CanvasRenderingContext2D, frame: number): void {
+  for (const f of SNOWFLAKES) {
+    const y = ((f.y0 + (SNOW_WRAP * frame) / FRAME_COUNT) % SNOW_WRAP) - SNOW_R_MAX;
+    const x = f.x0 + f.sway * Math.sin((2 * Math.PI * f.m * frame) / FRAME_COUNT + f.phase);
+    ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
+    ctx.beginPath();
+    ctx.arc(x, y, f.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function readManifest(): ChristmasManifest {
+  if (!existsSync(MANIFEST_PATH)) return { version: 1, sets: {} };
+  return JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as ChristmasManifest;
+}
+
+/**
+ * Generate one Christmas set from assets/christmas/<baseFile>, or from the base image
+ * with a temporary placeholder hat when allowed. Returns false when the set was skipped.
+ */
+async function generateChristmasWalkFrames(
+  baseFile: string,
+  outSubdir: string,
+  allowPlaceholder: boolean,
+  manifest: ChristmasManifest,
+): Promise<boolean> {
+  const basePath = join(ASSETS_DIR, baseFile);
+  const christmasPath = join(CHRISTMAS_DIR, baseFile);
+  const base = imageToCanvas(await loadImage(basePath));
+
+  let input: Canvas;
+  let placeholder: boolean;
+  let source: string;
+  let hash: string;
+  if (existsSync(christmasPath)) {
+    input = imageToCanvas(await loadImage(christmasPath));
+    placeholder = false;
+    source = relative(REPO_DIR, christmasPath);
+    hash = sha256(christmasPath);
+  } else if (allowPlaceholder) {
+    input = drawPlaceholderHat(base);
+    placeholder = true;
+    source = `${relative(REPO_DIR, basePath)} (placeholder hat)`;
+    hash = sha256(basePath);
+  } else {
+    console.warn(`⚠️  ${relative(REPO_DIR, christmasPath)} not found — ${outSubdir} left unchanged (use --christmas-placeholder for a temporary hat)`);
+    return false;
+  }
+
+  console.log(`🎄 Generating ${outSubdir} from ${source}${placeholder ? ' — TEMPORARY PLACEHOLDER' : ''}...`);
+  const bg = checkChristmasInput(input, base, source);
+  const ghost = keyOutBackground(input, bg);
+  const bgHex = toHex(bg);
+
+  mkdirSync(join(OUTPUT_DIR, outSubdir), { recursive: true });
+  mkdirSync(join(OUTPUT_DIR, 'tiles', outSubdir), { recursive: true });
+
+  for (let frame = 0; frame < FRAME_COUNT; frame++) {
+    const canvas = createCanvas(CANVAS_SIZE, CANVAS_SIZE);
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    drawSnow(ctx, frame);
+    drawWalkGhost(ctx, ghost, frame);
+
+    // Snap near-background pixels to the exact background so the 9 keys join without noise
+    const image = ctx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    const d = image.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (Math.abs(d[i] - bg[0]) <= BORDER_TOLERANCE && Math.abs(d[i + 1] - bg[1]) <= BORDER_TOLERANCE && Math.abs(d[i + 2] - bg[2]) <= BORDER_TOLERANCE) {
+        d[i] = bg[0];
+        d[i + 1] = bg[1];
+        d[i + 2] = bg[2];
+        d[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+
+    writeFrameAndTiles(canvas, outSubdir, frame);
+  }
+
+  manifest.sets[outSubdir] = { source, placeholder, sha256: hash, background: bgHex };
+  console.log(`   ✅ ${FRAME_COUNT} frames + ${FRAME_COUNT * 9} tiles generated (background ${bgHex})`);
+  return true;
+}
+
+async function generateChristmasSets(allowPlaceholder: boolean): Promise<boolean> {
+  const manifest = readManifest();
+  let ok = true;
+  let generated = 0;
+  for (const set of CHRISTMAS_SETS) {
+    try {
+      if (await generateChristmasWalkFrames(set.file, set.outSubdir, allowPlaceholder, manifest)) generated++;
+    } catch (error) {
+      if (!(error instanceof ContractError)) throw error;
+      console.error(`❌ ${error.message}`);
+      console.error(`   ${set.outSubdir} left unchanged.`);
+      ok = false;
+    }
+  }
+  if (generated > 0) writeFileSync(MANIFEST_PATH, JSON.stringify(manifest, null, 2) + '\n');
+  return ok;
+}
 
 // --- Ghost Face Variants ---
 
@@ -398,18 +776,38 @@ function generateButtonTemplates(): void {
 }
 
 // --- Main ---
+//
+// Flags:
+//   --christmas-only         generate only the three Christmas sets
+//   --christmas-placeholder  use a TEMPORARY hat where assets/christmas/<file> is missing
 
 (async () => {
+  const args = process.argv.slice(2);
+  const christmasOnly = args.includes('--christmas-only');
+  const allowPlaceholder = args.includes('--christmas-placeholder');
+
   console.log('🎨 MX Kiro Sprite Generator');
   console.log('===========================\n');
 
-  await generateGhostWalkFrames('ghost_icon_new_new.png', '#9145fd', 'ghost-walk');
-  await generateGhostWalkFrames('ghost_icon_thinking.png', '#9145fd', 'ghost-walk-thinking');
-  await generateGhostWalkFrames('ghost_icon_worried.png', '#9145fd', 'ghost-walk-worried');
-  await generateGhostWalkFrames('ghost_icon_onfire_new.png', '#9143fb', 'ghost-walk-fire');
-  generateGhostFaces();
-  generateFireFrames();
-  generateButtonTemplates();
+  if (!christmasOnly) {
+    await generateGhostWalkFrames('ghost_icon_new_new.png', '#9145fd', 'ghost-walk');
+    await generateGhostWalkFrames('ghost_icon_thinking.png', '#9145fd', 'ghost-walk-thinking');
+    await generateGhostWalkFrames('ghost_icon_worried.png', '#9145fd', 'ghost-walk-worried');
+    await generateGhostWalkFrames('ghost_icon_onfire_new.png', '#9143fb', 'ghost-walk-fire');
+  }
+
+  const christmasOk = await generateChristmasSets(allowPlaceholder);
+
+  if (!christmasOnly) {
+    generateGhostFaces();
+    generateFireFrames();
+    generateButtonTemplates();
+  }
+
+  if (!christmasOk) {
+    console.error('\n❌ Some Christmas inputs break the art contract (see above).');
+    process.exit(1);
+  }
 
   console.log('\n✅ All sprites generated!');
   console.log(`   Output: ${OUTPUT_DIR}`);
