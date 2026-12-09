@@ -494,9 +494,7 @@ process.on('SIGTERM', () => {
 
 await acpClient.connect();
 
-// Disable macOS screenshot floating thumbnail (required for instant screen capture)
 import { exec } from 'node:child_process';
-exec('defaults write com.apple.screencapture show-thumbnail -bool false');
 
 // Start always-on session file poller (detects working/idle from any workspace)
 startAlwaysOnPoller();
