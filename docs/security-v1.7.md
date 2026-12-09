@@ -85,7 +85,7 @@ to 10 s for the job to go away before it moves the plist. The second run (U3) pa
 change in 1.8 is the removal of the `defaults write com.apple.screencapture show-thumbnail` call; the control
 port code is unchanged. Results are filled in by the art and hardware runs.
 
-Hardware-run package (after the full-key fix, commit `1cb8599`): `Kirocan-for-Mac.lplug4` 1.8, 28,866,075 bytes, SHA-256
+Hardware-run package (full-key icon template): `Kirocan-for-Mac.lplug4` 1.8, 28,866,075 bytes, SHA-256
 `3081c2d7b04a4823e79fb6d185eece94c717e05d77f9f2944d7020e34ee3663b`. The art-run package (28,865,986 bytes,
 `fbc69ae9…1ec1`) failed on the device, see the note below the table; six sprite sets of 270 tiles and
 28 key faces (every action). Packaged Bridge `bin/mxkiro-bridge` SHA-256
@@ -107,8 +107,12 @@ Defect found on the device and fixed (9 Dec): with the art-run package every Kir
 filled only the upper ~70 % of the key, with Logi's text label in a strip below it, so the 3x3 ghost was split by label strips.
 Logi Plugin Service 6.4.3 draws a plugin image together with a non-empty display name through the icon template (image
 x15 y0 70x70, text y70 h30). It hides the text and makes the image full-screen only for the Loupedeck CT family. 1.7.1 had the same
-code path. `KiroCommand.GetCommandDisplayName` now returns an empty name for key-size requests while the key supplies its own
-image, so the image fills the key.
+code path. A first fix (`1cb8599`, empty display name while the key has an image) did not work and was reverted (`b81deca`):
+PluginApi treats an empty name as no name and Logi falls back to the constructor name, so the strip stayed. 1.8 now ships
+`metadata/DefaultIconTemplate.ict` (documented, SDK "Icon Templates", plugin level): image item at 0,0,100,100, text item
+hidden. `GetPluginImageBitmap` takes the plugin template whenever the key has an image and a name, sets the live image and
+the name into it, and `ActionIconBuilder` skips invisible items, so the live image fills the key without text. Text-only keys
+go through `GetTextBitmap`, which does not use the template.
 
 Second finding from the same run: any edit of a Kirocan key in Options+ "Edit icon", including **Reset icon to default**
 (with or without Apply to Multiple), saves `…/Profiles/<GUID>/ActionIcons/$KiroMxConsole___<action>.ict` with a frozen copy

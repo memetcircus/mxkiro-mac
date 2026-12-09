@@ -10,7 +10,7 @@
 - The fallback into `~/Projects/mxkiro/assets/sprites` is removed, so the developer's machine behaves like a user's.
 
 **Kirocan images fill the whole key**
-- On the MX Creative Console, Logi drew the action name in a strip under every plugin image and shrank the image to the top of the key. That split the 3x3 walking ghost into separate tiles with labels between them. While a key shows its own image (ghost tile, Christmas face or "Old bridge / Press to fix"), Kirocan now gives it an empty name, so the image fills the key. Keys without an image keep their label, and the action names in Options+ are unchanged.
+- On the MX Creative Console, Logi drew the action name in a strip under every plugin image and shrank the image to the top of the key. That split the 3x3 walking ghost into separate tiles with labels between them. 1.8 ships a plugin icon template (`metadata/DefaultIconTemplate.ict`) that puts the plugin's image on the whole key and hides the text. The image stays Kirocan's live image, so the ghost walks and the faces change with the date. Keys without an image keep their usual label, and the action names in Options+ are unchanged.
 - Don't edit Kirocan key icons in Options+ "Edit icon", not even with **Reset icon to default**: Options+ stores a frozen copy that replaces the live image, so the ghost stops walking on that key. See README "Known Limitations" for how to undo it.
 
 ### New
