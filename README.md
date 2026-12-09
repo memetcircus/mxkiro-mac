@@ -359,6 +359,7 @@ See `docs/iphone-shortcut-setup.md` for detailed instructions.
 - **Non-ASCII clipboard** — clipboard copy from Kiro chat corrupts non-English characters (Kiro/Electron bug)
 - **Multi-session animation** — when multiple sessions are active, animation reflects any working session
 - **Nested scroll areas** — CGEvent scroll targets element under cursor, can't reliably target chat panel only
+- **Keys stay active under the walking ghost** — while the ghost walks across pages 1 and 3, those keys still run their action when pressed, and the Stop key's face is covered by the ghost (it still works at its position, tile 5 on page 1). Pre-existing behaviour, tracked for a later release
 - **Screenshot delay with the floating thumbnail** — with the macOS floating thumbnail on (the default), Screenshot attaches after about 5 s, when the thumbnail goes away. Turn off **Show Floating Thumbnail** in the Cmd+Shift+5 Options menu for an instant attach
 
 ## Project Structure

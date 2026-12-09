@@ -85,9 +85,9 @@ to 10 s for the job to go away before it moves the plist. The second run (U3) pa
 change in 1.8 is the removal of the `defaults write com.apple.screencapture show-thumbnail` call; the control
 port code is unchanged. Results are filled in by the art and hardware runs.
 
-Art-run package: `Kirocan-for-Mac.lplug4` 1.8, 28,287,208 bytes, SHA-256
-`a56fef4892e017f9fc1a91f3203e4d97c30aa49febef0a92a03d1c19c1aece0e`; six sprite sets of 270 tiles and
-one key face (ScreenshotToChat). Packaged Bridge `bin/mxkiro-bridge` SHA-256
+Art-run package: `Kirocan-for-Mac.lplug4` 1.8, 28,865,986 bytes, SHA-256
+`fbc69ae97c264858430b812793364b01812ef8b5a215d61c8a409d99c13c1ec1`; six sprite sets of 270 tiles and
+28 key faces (every action). Packaged Bridge `bin/mxkiro-bridge` SHA-256
 `1eaa05d4bcf7e01cc8b154d2ec863133150a3bf0809f501b8be550d204017ee3`.
 
 | Case | Setup and action | Expected | Result |
@@ -101,3 +101,7 @@ one key face (ScreenshotToChat). Packaged Bridge `bin/mxkiro-bridge` SHA-256
 | C7 | Screenshot press on a Mac with the floating thumbnail on (`defaults read com.apple.screencapture show-thumbnail` absent or 1) | The image attaches to the Kiro chat input after about 5 s; `show-thumbnail` is not written by Kirocan | Pending |
 | C8 | Same install as C1, during 1 Dec – 6 Jan, Bridge idle | Each action with a face in the package (the build prints the list) shows that image, lettering readable on the LCD; every other key shows its usual Logi label. Pressing a page 1 or page 3 key replaces the faces with the walking ghost, and they come back when it stops. Saved key assignments are intact. `KiroMxConsole.log` shows `Found Christmas key faces at: …/Plugins/KiroMxConsole/sprites/keys/christmas (N)` | Pending |
 | C9 | Main Mac during U1 (old 1.6 Bridge holding the port) | Keys show "Old bridge / Press to fix", not a Christmas face | Pending |
+
+Known limitation, tracked for January (not a 1.8 regression): while the ghost walks, keys on pages 1 and 3
+still accept presses (`AnimatedPromptCommand.RunCommand` and the page 1 actions do not check
+`GhostAnimationManager.IsRunning`), and the Stop key's face is hidden under the ghost. Not changed in 1.8.

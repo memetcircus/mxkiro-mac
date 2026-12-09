@@ -21,9 +21,171 @@
     }
   },
   "keys": {
+    "AskKiroCommand": {
+      "source": "assets/christmas/keys/AskKiroCommand.png",
+      "sha256": "7b26a841bcd88ea52ceeb6f28a31ce285a91823969d7378559a1bb8cfc7a96aa",
+      "size": 116,
+      "warnings": []
+    },
+    "BeHonestSnippet": {
+      "source": "assets/christmas/keys/BeHonestSnippet.png",
+      "sha256": "eb414ef1c3cfa7b362b00c66c80384e1ec34fea76c0b6b4455115ede734b1362",
+      "size": 116,
+      "warnings": []
+    },
+    "CriticizeCommand": {
+      "source": "assets/christmas/keys/CriticizeCommand.png",
+      "sha256": "8270bd60a7bb3cbe4a1e3c7d2bbcfab76e690bb6c5a748c5271161d12f24f105",
+      "size": 116,
+      "warnings": []
+    },
+    "DocumentCommand": {
+      "source": "assets/christmas/keys/DocumentCommand.png",
+      "sha256": "ad4f39264ee68210ff73af5a61341ccce6d119d104a3acbb2c0d6488b08e381a",
+      "size": 116,
+      "warnings": []
+    },
+    "DontCodeYetSnippet": {
+      "source": "assets/christmas/keys/DontCodeYetSnippet.png",
+      "sha256": "61bc448af7a4d9a6eca40b8c8361440087ec6a67e7cc1385c019845b7b9c4799",
+      "size": 116,
+      "warnings": []
+    },
+    "ExplainCommand": {
+      "source": "assets/christmas/keys/ExplainCommand.png",
+      "sha256": "9355db56184d02fd1f0ccdaf4c0b9aceb95afe313a640f3c688e0c2602f4a388",
+      "size": 116,
+      "warnings": []
+    },
+    "ExplainWhySnippet": {
+      "source": "assets/christmas/keys/ExplainWhySnippet.png",
+      "sha256": "405ca7ec34429b42849f6e73b00180c7f2c71fb5426621a8e1b796d661a52514",
+      "size": 116,
+      "warnings": []
+    },
+    "FixBugCommand": {
+      "source": "assets/christmas/keys/FixBugCommand.png",
+      "sha256": "717911cf2d6474af0be7a69cf0861ae518a4c626a6e8264b1c2b3b9f26796d46",
+      "size": 116,
+      "warnings": []
+    },
+    "GitCommitCommand": {
+      "source": "assets/christmas/keys/GitCommitCommand.png",
+      "sha256": "036280e9df59ddbc2d67de514ea5a555ccdc991fe5143d88fcb54f535737058a",
+      "size": 116,
+      "warnings": []
+    },
+    "IPhoneCameraCommand": {
+      "source": "assets/christmas/keys/IPhoneCameraCommand.png",
+      "sha256": "c440fd43543238475eebe7d5bf8313adb4a3da62789c456d1bc69b355522263c",
+      "size": 116,
+      "warnings": []
+    },
+    "InlineChatCommand": {
+      "source": "assets/christmas/keys/InlineChatCommand.png",
+      "sha256": "ac8cd9f3a51ef5d7ddb76948907c789cb5c6891278691bf6cbd321b233c232fc",
+      "size": 116,
+      "warnings": []
+    },
+    "KeepShortSnippet": {
+      "source": "assets/christmas/keys/KeepShortSnippet.png",
+      "sha256": "0af67799a58edc53e4925634b1c0b73da6ac4df84e597544ce4d36941680a2c3",
+      "size": 116,
+      "warnings": []
+    },
+    "KiroStopCommand": {
+      "source": "assets/christmas/keys/KiroStopCommand.png",
+      "sha256": "20b66dee3c0f4ca42a635a5475e3a506992b51a81c7f9bc385e129e07f9f1c2e",
+      "size": 116,
+      "warnings": []
+    },
+    "NewSessionCommand": {
+      "source": "assets/christmas/keys/NewSessionCommand.png",
+      "sha256": "108e01c2a135ada958b55726a4014270915f2ffad88e45c7083a796b397cccaf",
+      "size": 116,
+      "warnings": []
+    },
+    "NoTestsSnippet": {
+      "source": "assets/christmas/keys/NoTestsSnippet.png",
+      "sha256": "a37320ba372d55816b672fde77aef0a7203822665dde294fd02da7e7c251a0ce",
+      "size": 116,
+      "warnings": []
+    },
+    "OptimizeCommand": {
+      "source": "assets/christmas/keys/OptimizeCommand.png",
+      "sha256": "9acf02f646481316cab814931ef51d3f93d7d310377f1ba9333960a7921430a7",
+      "size": 116,
+      "warnings": []
+    },
+    "RefactorCommand": {
+      "source": "assets/christmas/keys/RefactorCommand.png",
+      "sha256": "64100c2ca958b5c01f6f40cfbdfd1cdb715595f74d1c011ea929658f85e029c4",
+      "size": 116,
+      "warnings": []
+    },
+    "ReviewCommand": {
+      "source": "assets/christmas/keys/ReviewCommand.png",
+      "sha256": "ee744e756ce0e2ab752096816a50815e33602e32f02202d425cc88050acbe395",
+      "size": 116,
+      "warnings": []
+    },
+    "ScreenRecordCommand": {
+      "source": "assets/christmas/keys/ScreenRecordCommand.png",
+      "sha256": "1b943fdee62d08e81b5c5b8240b2914175c1b5a4c78535210465cdf46f129733",
+      "size": 116,
+      "warnings": []
+    },
     "ScreenshotToChat": {
       "source": "assets/christmas/keys/ScreenshotToChat.png",
-      "sha256": "e20865a4122ff11493925dcf6b206820179f69380cc7033883a95c9202d6d469",
+      "sha256": "18282f9dd0a9e7fc346e48a6628b69bc69f6e658ea3bb71c4cf5c912e2fe92e1",
+      "size": 116,
+      "warnings": []
+    },
+    "ShowOptionsSnippet": {
+      "source": "assets/christmas/keys/ShowOptionsSnippet.png",
+      "sha256": "9a19761795c25b6760d7ee5069a72af22c0991bfafdd790be732305894ece9bf",
+      "size": 116,
+      "warnings": []
+    },
+    "SimplifyCommand": {
+      "source": "assets/christmas/keys/SimplifyCommand.png",
+      "sha256": "67f6dda5dad2179d0dd5cbf4841c5106dbf52b05bf913cc7a2d450c2965b8796",
+      "size": 116,
+      "warnings": []
+    },
+    "StartSpecCommand": {
+      "source": "assets/christmas/keys/StartSpecCommand.png",
+      "sha256": "c9ee9307675a3ce710c32087ea082e6a433b02afbd3796e490729080e510298a",
+      "size": 116,
+      "warnings": []
+    },
+    "StructPromptCommand": {
+      "source": "assets/christmas/keys/StructPromptCommand.png",
+      "sha256": "fbd0dbcc17c0a73a362d6c2dd93299a759a9b4e3a5f51f7b08ef995a46cfda12",
+      "size": 116,
+      "warnings": []
+    },
+    "TerminalToChatCommand": {
+      "source": "assets/christmas/keys/TerminalToChatCommand.png",
+      "sha256": "c06622e98270265f2b838d60c81465eda07d648715627c481493df0ae7b3b860",
+      "size": 116,
+      "warnings": []
+    },
+    "TestWriteCommand": {
+      "source": "assets/christmas/keys/TestWriteCommand.png",
+      "sha256": "01e086779d0af90b0de4709e24c6596ace0beffa779964ab3ab174b3b9b89e06",
+      "size": 116,
+      "warnings": []
+    },
+    "UnderstandWorkspaceCommand": {
+      "source": "assets/christmas/keys/UnderstandWorkspaceCommand.png",
+      "sha256": "ad962b36914e3f27303037e66a17e7ae641778511db2168e754f3f00a4cd1d03",
+      "size": 116,
+      "warnings": []
+    },
+    "YesCommand": {
+      "source": "assets/christmas/keys/YesCommand.png",
+      "sha256": "143ebc6bac9b00bac4be80db64e28f0a0f8aea7f6108fbd98801ba0de03ae248",
       "size": 116,
       "warnings": []
     }
