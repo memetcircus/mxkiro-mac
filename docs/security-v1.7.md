@@ -85,8 +85,9 @@ to 10 s for the job to go away before it moves the plist. The second run (U3) pa
 change in 1.8 is the removal of the `defaults write com.apple.screencapture show-thumbnail` call; the control
 port code is unchanged. Results are filled in by the art and hardware runs.
 
-Art-run package: `Kirocan-for-Mac.lplug4` 1.8, 28,865,986 bytes, SHA-256
-`fbc69ae97c264858430b812793364b01812ef8b5a215d61c8a409d99c13c1ec1`; six sprite sets of 270 tiles and
+Hardware-run package (after the full-key fix, commit `1cb8599`): `Kirocan-for-Mac.lplug4` 1.8, 28,866,075 bytes, SHA-256
+`3081c2d7b04a4823e79fb6d185eece94c717e05d77f9f2944d7020e34ee3663b`. The art-run package (28,865,986 bytes,
+`fbc69ae9…1ec1`) failed on the device, see the note below the table; six sprite sets of 270 tiles and
 28 key faces (every action). Packaged Bridge `bin/mxkiro-bridge` SHA-256
 `1eaa05d4bcf7e01cc8b154d2ec863133150a3bf0809f501b8be550d204017ee3`.
 
@@ -101,6 +102,15 @@ Art-run package: `Kirocan-for-Mac.lplug4` 1.8, 28,865,986 bytes, SHA-256
 | C7 | Screenshot press on a Mac with the floating thumbnail on (`defaults read com.apple.screencapture show-thumbnail` absent or 1) | The image attaches to the Kiro chat input after about 5 s; `show-thumbnail` is not written by Kirocan | Pending |
 | C8 | Same install as C1, during 1 Dec – 6 Jan, Bridge idle | Each action with a face in the package (the build prints the list) shows that image, lettering readable on the LCD; every other key shows its usual Logi label. Pressing a page 1 or page 3 key replaces the faces with the walking ghost, and they come back when it stops. Saved key assignments are intact. `KiroMxConsole.log` shows `Found Christmas key faces at: …/Plugins/KiroMxConsole/sprites/keys/christmas (N)` | Pending |
 | C9 | Main Mac during U1 (old 1.6 Bridge holding the port) | Keys show "Old bridge / Press to fix", not a Christmas face | Pending |
+
+Defect found on the device and fixed (9 Dec): with the art-run package every Kirocan image, Christmas face and ghost tile alike,
+filled only the upper ~70 % of the key, with Logi's text label in a strip below it, so the 3x3 ghost was split by label strips.
+Logi Plugin Service 6.4.3 draws a plugin image together with a non-empty display name through the icon template (image
+x15 y0 70x70, text y70 h30). It hides the text and makes the image full-screen only for the Loupedeck CT family. 1.7.1 had the same
+code path. `KiroCommand.GetCommandDisplayName` now returns an empty name for key-size requests while the key supplies its own
+image, so the image fills the key. Do not use Options+ "Edit icon" (Text off, icon-only) as a workaround: it saves a
+profile `ActionIcons/<action>.ict` with a copy of the image at that moment, and that copy replaces the plugin's live image, so the
+ghost no longer walks on that key. "Reset icon to default" removes it.
 
 Known limitation, tracked for January (not a 1.8 regression): while the ghost walks, keys on pages 1 and 3
 still accept presses (`AnimatedPromptCommand.RunCommand` and the page 1 actions do not check
