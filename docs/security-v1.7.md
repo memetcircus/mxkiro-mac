@@ -108,9 +108,15 @@ filled only the upper ~70 % of the key, with Logi's text label in a strip below 
 Logi Plugin Service 6.4.3 draws a plugin image together with a non-empty display name through the icon template (image
 x15 y0 70x70, text y70 h30). It hides the text and makes the image full-screen only for the Loupedeck CT family. 1.7.1 had the same
 code path. `KiroCommand.GetCommandDisplayName` now returns an empty name for key-size requests while the key supplies its own
-image, so the image fills the key. Do not use Options+ "Edit icon" (Text off, icon-only) as a workaround: it saves a
-profile `ActionIcons/<action>.ict` with a copy of the image at that moment, and that copy replaces the plugin's live image, so the
-ghost no longer walks on that key. "Reset icon to default" removes it.
+image, so the image fills the key.
+
+Second finding from the same run: any edit of a Kirocan key in Options+ "Edit icon", including **Reset icon to default**
+(with or without Apply to Multiple), saves `…/Profiles/<GUID>/ActionIcons/$KiroMxConsole___<action>.ict` with a frozen copy
+of the key image at that moment. Options+ draws that copy instead of the plugin's live image, so the ghost stops walking on that
+key and a Christmas face would stay after 6 January. On 9 Dec, Text off + icon-only on Screen Capture wrote one such file and a
+reset then wrote 27 (default layout, image x18 y0 65x65 with the label visible). The only remedy found is to delete the
+`$KiroMxConsole___…ict` files (backed up to `~/.kiro-mx/frozen-icon-backup-20261209-163231/`) and restart Logi Plugin Service; none
+was recreated afterwards. README "Known Limitations" documents this.
 
 Known limitation, tracked for January (not a 1.8 regression): while the ghost walks, keys on pages 1 and 3
 still accept presses (`AnimatedPromptCommand.RunCommand` and the page 1 actions do not check

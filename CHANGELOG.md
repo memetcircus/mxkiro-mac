@@ -9,6 +9,10 @@
 - 1.8 ships the six sprite sets it uses inside the package (`sprites/tiles/<set>/`, 270 tiles each). The plugin also looks in the installed plugin folder by name, because the plugin's assembly path is not available inside Logi Plugin Service.
 - The fallback into `~/Projects/mxkiro/assets/sprites` is removed, so the developer's machine behaves like a user's.
 
+**Kirocan images fill the whole key**
+- On the MX Creative Console, Logi drew the action name in a strip under every plugin image and shrank the image to the top of the key. That split the 3x3 walking ghost into separate tiles with labels between them. While a key shows its own image (ghost tile, Christmas face or "Old bridge / Press to fix"), Kirocan now gives it an empty name, so the image fills the key. Keys without an image keep their label, and the action names in Options+ are unchanged.
+- Don't edit Kirocan key icons in Options+ "Edit icon", not even with **Reset icon to default**: Options+ stores a frozen copy that replaces the live image, so the ghost stops walking on that key. See README "Known Limitations" for how to undo it.
+
 ### New
 
 **Christmas theme**
@@ -26,7 +30,7 @@
 
 - `scripts/build-release.sh` fails when a packaged sprite set is missing or incomplete (270 tiles per set), when the Christmas art in `assets/christmas/` is missing, or when the Christmas tiles were generated with the placeholder hat or from an older version of the art. Christmas key faces (`assets/christmas/keys/<ActionClassName>.png`) are optional: the build lists which actions have one and fails only on a face that broke the generator's checks or is out of date. Faces ship downscaled to the 116×116 key size, not at source size.
 - `SKIP_PLUGIN_LINK=1 ./scripts/build-release.sh` (or `dotnet build -p:SkipPluginLink=true`) builds without writing the development `.link` file or reloading the installed plugin.
-- Package size: 28.9 MB (28,865,986 bytes) with the six sprite sets and all 28 key faces (595 KB together, about 21 KB each at 116×116); 28.26 MB without key faces. 1.7.1 was 24.1 MB.
+- Package size: 28.9 MB (28,866,075 bytes) with the six sprite sets and all 28 key faces (595 KB together, about 21 KB each at 116×116); 28.26 MB without key faces. 1.7.1 was 24.1 MB.
 
 The v1.7 hardening is unchanged: loopback-only control port, per-launch token, Origin/Host rejection, POST-only actions, prompt ids only, no WebSocket server, one-time iPhone upload link, and the consented replacement of a 1.6 Bridge.
 
