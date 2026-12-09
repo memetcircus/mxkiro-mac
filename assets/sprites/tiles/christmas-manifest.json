@@ -19,5 +19,25 @@
       "sha256": "424f1fb09ac63a2360df901dad59fd2f0e4efcdf3b8b4be999423520c0f5529b",
       "background": "#9444fc"
     }
+  },
+  "keys": {
+    "page-1": {
+      "source": "assets/christmas/keys/page-1.png (placeholder)",
+      "placeholder": true,
+      "sha256": "255e26014b2e31a9a7410b8d5b5b0824089656d7d53cd7cb0454f1f80a34ec46",
+      "centre": "#0f4a2a"
+    },
+    "page-2": {
+      "source": "assets/christmas/keys/page-2.png (placeholder)",
+      "placeholder": true,
+      "sha256": "1c59220ac791af4aa1d25c858691e7c218cb77b0208acf393f2603a9644bc12a",
+      "centre": "#7a1414"
+    },
+    "page-3": {
+      "source": "assets/christmas/keys/page-3.png (placeholder)",
+      "placeholder": true,
+      "sha256": "7b71b81561faaa2f9ca9aacf901ecef676988f419963d43e94fb504aa9c6748f",
+      "centre": "#2a1352"
+    }
   }
 }

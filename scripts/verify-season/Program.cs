@@ -38,6 +38,40 @@ foreach (var (date, expected) in cases)
     }
 
     Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {date:yyyy-MM-dd HH:mm:ss} → christmas={christmas}  {String.Join("  ", sets)}");
+
+    // Idle key faces: the page background in the window, Logi's label (null) outside it
+    var faces = new String[3];
+    var facesOk = true;
+    for (var page = 1; page <= 3; page++)
+    {
+        var face = SeasonalTheme.KeyFaceFile(page, christmas);
+        var expectedFace = expected ? $"page-{page}.png" : null;
+        if (face != expectedFace) { failures++; facesOk = false; }
+        faces[page - 1] = $"page{page}={face ?? "label"}";
+    }
+    Console.WriteLine($"{(facesOk ? "PASS" : "FAIL")}  {date:yyyy-MM-dd HH:mm:ss} → key faces  {String.Join("  ", faces)}");
+}
+
+// Window-edge redraw: one Changed event per flip, none while the state holds.
+var changed = 0;
+SeasonalTheme.Changed += () => changed++;
+var steps = new (DateTime Date, Int32 Events)[]
+{
+    (new DateTime(2026, 11, 30, 23, 59, 59, DateTimeKind.Local), 0), // first call only records
+    (new DateTime(2026, 11, 30, 23, 59, 59, DateTimeKind.Local), 0),
+    (new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Local), 1),
+    (new DateTime(2026, 12, 1, 0, 0, 1, DateTimeKind.Local), 1),
+    (new DateTime(2027, 1, 6, 23, 59, 59, DateTimeKind.Local), 1),
+    (new DateTime(2027, 1, 7, 0, 0, 0, DateTimeKind.Local), 2),
+    (new DateTime(2027, 1, 7, 0, 0, 1, DateTimeKind.Local), 2),
+};
+foreach (var (date, events) in steps)
+{
+    SeasonalTheme.Clock = () => date;
+    SeasonalTheme.CheckForChange();
+    var ok = changed == events;
+    if (!ok) failures++;
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {date:yyyy-MM-dd HH:mm:ss} → redraw events so far={changed} (expected {events})");
 }
 
 Console.WriteLine(failures == 0 ? "All season checks passed." : $"{failures} season check(s) failed.");

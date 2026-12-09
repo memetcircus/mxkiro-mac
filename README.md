@@ -221,6 +221,12 @@ falls behind them. The theme is picked at the start of each walk loop, so it swi
 midnight by itself, without an update or a restart. Everything else stays the same: actions, health
 switching, timing and tile order.
 
+In the same window the idle keys get a Christmas face as well: the page's background with the key's
+usual label drawn on it in white. Page 1 uses holly on deep green, page 2 candy-cane stripes on deep red,
+page 3 snowflakes and stars on dark purple. **Ask Kiro**, which lives on your default profile, uses the
+page 2 face. While the ghost walks, pages 1 and 3 show the ghost as before; the "Old bridge / Press to fix"
+face always wins. Outside the window Logi draws the plain labels again.
+
 ## Development
 
 The plugin embeds a compiled Bridge binary and auto-spawns it on load, so there's no separate service to manage. For iterating on Bridge code, run it directly from source instead.
@@ -239,10 +245,10 @@ cd packages/bridge && npx tsx src/index.ts
 # Regenerate sprites after changing ghost icons
 npm run generate:sprites
 
-# Regenerate only the Christmas sets (after changing assets/christmas/)
+# Regenerate only the Christmas sets and key faces (after changing assets/christmas/)
 npm run generate:sprites -- --christmas-only
 
-# Pipeline test without the art: a crude TEMP hat (build-release.sh refuses to package it)
+# Pipeline test without the art: a crude TEMP hat and TEMP key faces (build-release.sh refuses to package them)
 npm run generate:sprites -- --christmas-only --christmas-placeholder
 
 # Contact sheet, loop strip and GIF per set, assembled from the real 3x3 tiles
@@ -285,9 +291,25 @@ The generator checks each one and names the file and rule when one fails:
 4. Flat background: every border pixel within 16 per RGB channel of the border's median colour. No vignette, gradient or painted snow. Snow is drawn by code.
 5. A plain Santa hat on the head that reads at about 270 px tall (3 keys); checked by eye in the previews.
 
+**Christmas key faces.** Three text-free backgrounds, one per page of the "LCD Button Layout":
+
+| Key-face input | Used by | Look |
+|----------------|---------|------|
+| `assets/christmas/keys/page-1.png` | Page 1, Snippets & Controls | Deep green centre, holly border |
+| `assets/christmas/keys/page-2.png` | Page 2, Utility Controls, and Ask Kiro | Deep red centre, candy-cane stripe border |
+| `assets/christmas/keys/page-3.png` | Page 3, Prompt Commands | Dark Kiro-purple centre, snowflake and star border |
+
+The generator scales each to the key size (116×116, `assets/sprites/keys/christmas/page-N.png`, packaged
+at `sprites/keys/christmas/`), and the plugin draws the key's label on it in white with Logi's default
+font size, inside the inner 70 %. It checks each input and names the file and rule when one fails:
+1. K1: PNG, square, at least 1024×1024, fully opaque.
+2. K2: Flat centre: every pixel of the central 60 % square within 24 per RGB channel of its median colour. Decoration only in the outer 15 % band on each side.
+3. K3: Dark centre: at least 4.5:1 contrast between the centre colour and white text.
+4. K4: No text, emoji or snow in the art; checked by eye in the label preview.
+
 `assets/sprites/tiles/christmas-manifest.json` records the source, the SHA-256 of the input and whether
-the placeholder hat was used. `build-release.sh` packages the Christmas sets only when they come from the
-current real art.
+the placeholder was used, for the sets and the key faces. `build-release.sh` packages them only when they
+come from the current real art.
 
 ## Troubleshooting
 
@@ -364,8 +386,8 @@ mxkiro-mac/
 │   │       └── session-monitor.ts    # Session file reader
 │   └── shared/              # Shared types and constants
 ├── assets/                  # Ghost icons and sprite sheets
-│   ├── christmas/           # Santa-hat art for the Christmas sets
-│   └── sprites/tiles/       # 3x3 walk tiles (copied into the package)
+│   ├── christmas/           # Santa-hat art for the Christmas sets, keys/ for the key-face backgrounds
+│   └── sprites/             # tiles/: 3x3 walk tiles, keys/christmas/: key faces (both packaged)
 ├── scripts/                 # Sprite generator and preview, release build, season check
 └── .kiro/                   # Hooks and steering files
 ```

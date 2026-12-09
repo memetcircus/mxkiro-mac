@@ -15,6 +15,9 @@ CHRISTMAS_DIR="$PROJECT_DIR/assets/christmas"
 SPRITE_SETS="ghost-walk ghost-walk-worried ghost-walk-fire ghost-walk-christmas ghost-walk-worried-christmas ghost-walk-fire-christmas"
 # Christmas set → user-supplied input under assets/christmas/
 CHRISTMAS_INPUTS="ghost-walk-christmas:ghost_icon_new_new.png ghost-walk-worried-christmas:ghost_icon_worried.png ghost-walk-fire-christmas:ghost_icon_onfire_new.png"
+# Christmas key faces: generated assets/sprites/keys/christmas/<page>.png from user-supplied assets/christmas/keys/<page>.png
+KEYS_DIR="$PROJECT_DIR/assets/sprites/keys/christmas"
+KEY_PAGES="page-1 page-2 page-3"
 # SKIP_PLUGIN_LINK=1 builds without writing the dev .link file or reloading the installed plugin
 DOTNET_EXTRA_ARGS=()
 if [ "${SKIP_PLUGIN_LINK:-0}" = "1" ]; then
@@ -120,6 +123,35 @@ for entry in $CHRISTMAS_INPUTS; do
   fi
 done
 echo "   ✅ Christmas sets generated from the current real art"
+for page in $KEY_PAGES; do
+  if [ ! -f "$KEYS_DIR/$page.png" ]; then
+    echo "❌ Christmas key face missing: assets/sprites/keys/christmas/$page.png"
+    echo "$SPRITE_HINT"
+    exit 1
+  fi
+  if [ ! -f "$CHRISTMAS_DIR/keys/$page.png" ]; then
+    echo "❌ Christmas key art missing: assets/christmas/keys/$page.png"
+    echo "   The release never ships the placeholder key face. Add the real art, then:"
+    echo "$SPRITE_HINT"
+    exit 1
+  fi
+  hash=$(shasum -a 256 "$CHRISTMAS_DIR/keys/$page.png" | awk '{print $1}')
+  if ! result=$(node -e '
+    const fs = require("fs");
+    const [manifestPath, page, hash] = process.argv.slice(1);
+    let m;
+    try { m = JSON.parse(fs.readFileSync(manifestPath, "utf8")); } catch { console.log("manifest missing or unreadable"); process.exit(1); }
+    const e = m.keys && m.keys[page];
+    if (!e) { console.log("no manifest entry"); process.exit(1); }
+    if (e.placeholder !== false) { console.log("face was generated from the placeholder"); process.exit(1); }
+    if (e.sha256 !== hash) { console.log("face was generated from a different version of the art"); process.exit(1); }
+  ' "$TILES_DIR/christmas-manifest.json" "$page" "$hash"); then
+    echo "❌ key face $page: $result (assets/sprites/tiles/christmas-manifest.json)"
+    echo "$SPRITE_HINT"
+    exit 1
+  fi
+done
+echo "   ✅ Christmas key faces generated from the current real art"
 
 # ─── Step 1: Compile Bridge binary ───
 echo "🔨 Compiling Bridge binary with bun..."
@@ -154,7 +186,13 @@ for set in $SPRITE_SETS; do
     exit 1
   fi
 done
-echo "   ✅ Sprites copied to Release output"
+for page in $KEY_PAGES; do
+  if [ ! -f "$PLUGIN_DIR/bin/Release/sprites/keys/christmas/$page.png" ]; then
+    echo "❌ Release output sprites/keys/christmas/$page.png missing"
+    exit 1
+  fi
+done
+echo "   ✅ Sprites and key faces copied to Release output"
 
 # ─── Step 4: Pack .lplug4 ───
 echo "📦 Packing .lplug4..."
@@ -165,6 +203,8 @@ echo "🔍 Verifying package..."
 logiplugintool verify "$OUTPUT"
 echo "   Sprite tiles in package:"
 unzip -l "$OUTPUT" | awk '{print $4}' | grep '^sprites/tiles/.*\.png$' | cut -d/ -f3 | sort | uniq -c | sed 's/^/     /'
+echo "   Christmas key faces in package:"
+unzip -l "$OUTPUT" | awk '{print $4}' | grep '^sprites/keys/christmas/.*\.png$' | sed 's/^/     /'
 
 echo ""
 echo "╔══════════════════════════════════════╗"

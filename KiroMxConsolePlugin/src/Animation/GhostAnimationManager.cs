@@ -249,45 +249,15 @@ namespace Loupedeck.KiroMxConsolePlugin
         private String FindSpritesPath(String subdir)
         {
             var candidates = new List<String>();
-
-            try
+            foreach (var root in PackageRoots())
             {
-                var assemblyLocation = this.GetType().Assembly.Location;
-                if (!String.IsNullOrEmpty(assemblyLocation))
-                {
-                    var assemblyDir = Path.GetDirectoryName(assemblyLocation);
-                    if (!String.IsNullOrEmpty(assemblyDir))
-                    {
-                        candidates.Add(Path.Combine(assemblyDir, "..", "sprites", "tiles", subdir));
-                        candidates.Add(Path.Combine(assemblyDir, "sprites", "tiles", subdir));
-                    }
-                }
+                candidates.Add(Path.Combine(root, "sprites", "tiles", subdir));
             }
-            catch
-            {
-                // Assembly location not available
-            }
-
-            // Assembly.Location can be null inside Logi Plugin Service, so also name the
-            // installed package folder explicitly (same guard as KnownBridgePaths), and
-            // the build output a development .link file points at. There is deliberately
-            // no fallback into a source checkout: sprites come from the package or the
-            // build output, the same way on every Mac.
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (!String.IsNullOrEmpty(home))
             {
-                var pluginsDir = Path.Combine(home, "Library", "Application Support", "Logi", "LogiPluginService", "Plugins");
-                candidates.Add(Path.Combine(pluginsDir, "KiroMxConsole", "sprites", "tiles", subdir));
-
-                var linkTarget = ReadPluginLinkTarget(Path.Combine(pluginsDir, "KiroMxConsolePlugin.link"));
-                if (!String.IsNullOrEmpty(linkTarget))
-                {
-                    candidates.Add(Path.Combine(linkTarget, "sprites", "tiles", subdir));
-                }
-
                 candidates.Add(Path.Combine(home, ".kiro-mx", "sprites", subdir));
             }
-
             foreach (var path in candidates)
             {
                 try
@@ -306,6 +276,51 @@ namespace Loupedeck.KiroMxConsolePlugin
 
             PluginLog.Warning($"👻 Sprites '{subdir}' not found. Tried: {String.Join("; ", candidates)}");
             return null;
+        }
+
+        /// <summary>
+        /// Folders that can hold the plugin's packaged assets (sprites/...), in search order:
+        /// next to the assembly, the installed package folder, and the build output a
+        /// development .link file points at.
+        /// </summary>
+        internal static List<String> PackageRoots()
+        {
+            var roots = new List<String>();
+            try
+            {
+                var assemblyLocation = typeof(GhostAnimationManager).Assembly.Location;
+                if (!String.IsNullOrEmpty(assemblyLocation))
+                {
+                    var assemblyDir = Path.GetDirectoryName(assemblyLocation);
+                    if (!String.IsNullOrEmpty(assemblyDir))
+                    {
+                        roots.Add(Path.Combine(assemblyDir, ".."));
+                        roots.Add(assemblyDir);
+                    }
+                }
+            }
+            catch
+            {
+                // Assembly location not available
+            }
+
+            // Assembly.Location can be null inside Logi Plugin Service, so also name the
+            // installed package folder explicitly (same guard as KnownBridgePaths), and
+            // the build output a development .link file points at. There is deliberately
+            // no fallback into a source checkout: assets come from the package or the
+            // build output, the same way on every Mac.
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!String.IsNullOrEmpty(home))
+            {
+                var pluginsDir = Path.Combine(home, "Library", "Application Support", "Logi", "LogiPluginService", "Plugins");
+                roots.Add(Path.Combine(pluginsDir, "KiroMxConsole"));
+                var linkTarget = ReadPluginLinkTarget(Path.Combine(pluginsDir, "KiroMxConsolePlugin.link"));
+                if (!String.IsNullOrEmpty(linkTarget))
+                {
+                    roots.Add(linkTarget);
+                }
+            }
+            return roots;
         }
 
         /// <summary>

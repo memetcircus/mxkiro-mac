@@ -59,6 +59,14 @@
           DestinationFolder="$(OutputPath)..\sprites\tiles\%(SpriteFiles.Set)"
           SkipUnchangedFiles="true" />
     <Message Text="👻 Copied @(SpriteFiles->Count()) sprite tiles to $(OutputPath)..\sprites\tiles\" Importance="High" />
+    <!-- Christmas key-face backgrounds, one per LCD page, at sprites/keys/christmas/ -->
+    <ItemGroup>
+      <KeyFaceFiles Include="$(MSBuildThisFileDirectory)..\..\assets\sprites\keys\christmas\page-*.png" />
+    </ItemGroup>
+    <Copy SourceFiles="@(KeyFaceFiles)"
+          DestinationFolder="$(OutputPath)..\sprites\keys\christmas"
+          SkipUnchangedFiles="true" />
+    <Message Text="🎄 Copied @(KeyFaceFiles->Count()) Christmas key faces to $(OutputPath)..\sprites\keys\christmas\" Importance="High" />
   </Target>
   <Target Name="CopyBridgeBinary" AfterTargets="PostBuildEvent">
     <Message Text="📦 Copying Bridge binary..." Importance="High" />

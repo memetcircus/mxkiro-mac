@@ -165,6 +165,9 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         private void OnPollTimer(Object state)
         {
+            // Redraw every key face when the date enters or leaves the Christmas window
+            SeasonalTheme.CheckForChange();
+
             // Only a Bridge that passed the version/auth check is ever polled.
             if (BridgeSupervisor.AllowsRequests)
             {

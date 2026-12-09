@@ -14,6 +14,7 @@
 **Christmas theme**
 - From 1 December through 6 January (by your Mac's local date), the ghost wears a Santa hat and snow falls behind it, on the normal, worried and fire ghosts. Outside that window the normal look returns by itself, without an update.
 - The snow is drawn by code, falls straight down at a steady pace, keeps falling the same way when the ghost turns around, and loops without a jump. Health switching (normal → worried → fire), timing and key tile order are unchanged.
+- In the same window every idle Kirocan key gets a Christmas face: its page's background (holly on page 1, candy-cane on page 2 and Ask Kiro, snowflakes and stars on page 3) with the key's usual label in white. The wording is unchanged and there is no emoji. The "Old bridge / Press to fix" face and the walking ghost still take priority, and the keys redraw by themselves when the window starts or ends. Notification texts and the action names in Options+ are unchanged.
 
 ### Changed
 
@@ -23,7 +24,7 @@
 
 ### Build
 
-- `scripts/build-release.sh` fails when a packaged sprite set is missing or incomplete (270 tiles per set), when the Christmas art in `assets/christmas/` is missing, or when the Christmas tiles were generated with the placeholder hat or from an older version of the art.
+- `scripts/build-release.sh` fails when a packaged sprite set is missing or incomplete (270 tiles per set), when the Christmas art in `assets/christmas/` is missing, or when the Christmas tiles were generated with the placeholder hat or from an older version of the art. The same checks cover the three Christmas key faces (`assets/christmas/keys/`, packaged at `sprites/keys/christmas/`).
 - `SKIP_PLUGIN_LINK=1 ./scripts/build-release.sh` (or `dotnet build -p:SkipPluginLink=true`) builds without writing the development `.link` file or reloading the installed plugin.
 
 The v1.7 hardening is unchanged: loopback-only control port, per-launch token, Origin/Host rejection, POST-only actions, prompt ids only, no WebSocket server, one-time iPhone upload link, and the consented replacement of a 1.6 Bridge.
