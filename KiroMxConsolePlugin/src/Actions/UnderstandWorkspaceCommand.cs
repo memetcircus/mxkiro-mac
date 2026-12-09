@@ -19,7 +19,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             PluginLog.Info("🔍 Understand workspace requested");
         }
 
-        protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) =>
+        protected override String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) =>
             "Understand\nWorkspace";
     }
 }

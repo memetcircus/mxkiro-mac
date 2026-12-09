@@ -19,7 +19,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             PluginLog.Info("⌨️ Terminal to chat requested");
         }
 
-        protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) =>
+        protected override String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) =>
             "Terminal\n→ Chat";
     }
 }

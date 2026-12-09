@@ -8,6 +8,6 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         protected override String PromptId => "test-write";
 
-        protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Write Tests";
+        protected override String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Write Tests";
     }
 }

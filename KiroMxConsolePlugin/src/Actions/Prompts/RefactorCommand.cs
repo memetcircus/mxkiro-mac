@@ -8,6 +8,6 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         protected override String PromptId => "refactor";
 
-        protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Refactor";
+        protected override String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Refactor";
     }
 }

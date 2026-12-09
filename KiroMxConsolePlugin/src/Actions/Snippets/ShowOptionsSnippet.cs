@@ -15,7 +15,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             PluginLog.Info("📝 Snippet: Show Options");
         }
 
-        protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) =>
+        protected override String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) =>
             "Show\nOptions";
     }
 }

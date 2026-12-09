@@ -8,6 +8,6 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         protected override String PromptId => "review";
 
-        protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Review";
+        protected override String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Review";
     }
 }

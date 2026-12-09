@@ -8,6 +8,6 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         protected override String PromptId => "optimize";
 
-        protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Optimize";
+        protected override String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Optimize";
     }
 }
