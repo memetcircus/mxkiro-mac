@@ -147,7 +147,7 @@ cd mxkiro-mac
 npm install
 
 # 3. Generate sprite animations
-npx tsx scripts/generate-sprites.ts
+npm run generate:sprites
 
 # 4. Compile the Bridge binary + build the plugin
 ./scripts/build-release.sh
@@ -156,7 +156,7 @@ npx tsx scripts/generate-sprites.ts
 pkill -f LogiPluginService; sleep 4; open -a logioptionsplus
 ```
 
-The build creates a `.link` file so Logi Plugin Service loads from the build output, and embeds the compiled Bridge binary — no LaunchAgent or terminal process needed. Then assign actions in Logi Options+ under the **Kirocan for Mac** category.
+The build creates a `.link` file so Logi Plugin Service loads from the build output, and embeds the compiled Bridge binary and the ghost sprite tiles — no LaunchAgent or terminal process needed. Use `SKIP_PLUGIN_LINK=1 ./scripts/build-release.sh` to build without the `.link` file and reload, for example on a Mac that has the packaged plugin installed. Then assign actions in Logi Options+ under the **Kirocan for Mac** category.
 
 ## LCD Button Layout (Recommended)
 
@@ -214,6 +214,13 @@ The ghost animation reflects Kiro's actual context window usage, read from IDE s
 
 Kiro auto-summarizes at 80%, so the fire animation warns you **before** context loss occurs.
 
+### Christmas theme
+
+From 1 December through 6 January, by your Mac's local date, all three ghosts wear a Santa hat and snow
+falls behind them. The theme is picked at the start of each walk loop, so it switches on and off at
+midnight by itself, without an update or a restart. Everything else stays the same: actions, health
+switching, timing and tile order.
+
 ## Development
 
 The plugin embeds a compiled Bridge binary and auto-spawns it on load, so there's no separate service to manage. For iterating on Bridge code, run it directly from source instead.
@@ -222,11 +229,27 @@ The plugin embeds a compiled Bridge binary and auto-spawns it on load, so there'
 # Build C# plugin (auto-reloads in Logi Options+)
 cd KiroMxConsolePlugin && dotnet build src/KiroMxConsolePlugin.csproj
 
+# Build without writing the .link file or reloading the installed plugin
+# (worktrees, or a Mac with the packaged plugin installed)
+dotnet build KiroMxConsolePlugin/src/KiroMxConsolePlugin.csproj -p:SkipPluginLink=true
+
 # Run Bridge from source (hot iteration, instead of the embedded binary)
 cd packages/bridge && npx tsx src/index.ts
 
 # Regenerate sprites after changing ghost icons
-npx tsx scripts/generate-sprites.ts
+npm run generate:sprites
+
+# Regenerate only the Christmas sets (after changing assets/christmas/)
+npm run generate:sprites -- --christmas-only
+
+# Pipeline test without the art: a crude TEMP hat (build-release.sh refuses to package it)
+npm run generate:sprites -- --christmas-only --christmas-placeholder
+
+# Contact sheet, loop strip and GIF per set, assembled from the real 3x3 tiles
+npm run preview:sprites -- --out /tmp/kirocan-previews
+
+# Check the Christmas window edges (30 Nov, 1 Dec, 6 Jan, 7 Jan) with a fixed clock
+dotnet run --project scripts/verify-season
 
 # Recompile the embedded Bridge binary + rebuild the release plugin
 ./scripts/build-release.sh
@@ -237,6 +260,34 @@ pkill -f LogiPluginService; sleep 4; open -a logioptionsplus
 # Check Bridge health (the token file is written by the Bridge at launch)
 curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:9848/health | python3 -m json.tool
 ```
+
+**Where the plugin finds its sprites.** Every build copies the sets the plugin uses from
+`assets/sprites/tiles/` into `KiroMxConsolePlugin/bin/<Debug|Release>/sprites/tiles/`, and the package
+carries them at `sprites/tiles/<set>/`. The plugin looks next to its assembly, then in the installed
+plugin folder (`~/Library/Application Support/Logi/LogiPluginService/Plugins/KiroMxConsole/sprites/tiles/`),
+then in the build output named by a development `.link` file, then in `~/.kiro-mx/sprites/<set>`. It never
+reads a source checkout, so after changing sprites, rebuild the plugin. The log line
+`👻 Found sprites at: …` shows which folder was used.
+
+**Christmas art.** The Christmas sets are made from three images drawn from the base images, with only
+the Santa hat added:
+
+| Christmas input | Drawn from | Produces |
+|-----------------|------------|----------|
+| `assets/christmas/ghost_icon_new_new.png` | `assets/ghost_icon_new_new.png` | `ghost-walk-christmas` |
+| `assets/christmas/ghost_icon_worried.png` | `assets/ghost_icon_worried.png` | `ghost-walk-worried-christmas` |
+| `assets/christmas/ghost_icon_onfire_new.png` | `assets/ghost_icon_onfire_new.png` | `ghost-walk-fire-christmas` |
+
+The generator checks each one and names the file and rule when one fails:
+1. PNG, square, at least 1024×1024 (the bases are 2048×2048), fully opaque.
+2. Same framing as the base: the ghost's white body in the lower half keeps its size and position (within 24 px at 2048).
+3. The hat stays inside the image: only background within 16 px of every edge (scaled to the image size).
+4. Flat background: every border pixel within 16 per RGB channel of the border's median colour. No vignette, gradient or painted snow. Snow is drawn by code.
+5. A plain Santa hat on the head that reads at about 270 px tall (3 keys); checked by eye in the previews.
+
+`assets/sprites/tiles/christmas-manifest.json` records the source, the SHA-256 of the input and whether
+the placeholder hat was used. `build-release.sh` packages the Christmas sets only when they come from the
+current real art.
 
 ## Troubleshooting
 
@@ -291,6 +342,7 @@ See `docs/iphone-shortcut-setup.md` for detailed instructions.
 - **Non-ASCII clipboard** — clipboard copy from Kiro chat corrupts non-English characters (Kiro/Electron bug)
 - **Multi-session animation** — when multiple sessions are active, animation reflects any working session
 - **Nested scroll areas** — CGEvent scroll targets element under cursor, can't reliably target chat panel only
+- **Screenshot delay with the floating thumbnail** — with the macOS floating thumbnail on (the default), Screenshot attaches after about 5 s, when the thumbnail goes away. Turn off **Show Floating Thumbnail** in the Cmd+Shift+5 Options menu for an instant attach
 
 ## Project Structure
 
@@ -312,7 +364,9 @@ mxkiro-mac/
 │   │       └── session-monitor.ts    # Session file reader
 │   └── shared/              # Shared types and constants
 ├── assets/                  # Ghost icons and sprite sheets
-├── scripts/                 # Sprite generator, install scripts
+│   ├── christmas/           # Santa-hat art for the Christmas sets
+│   └── sprites/tiles/       # 3x3 walk tiles (copied into the package)
+├── scripts/                 # Sprite generator and preview, release build, season check
 └── .kiro/                   # Hooks and steering files
 ```
 

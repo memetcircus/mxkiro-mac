@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.8 — Christmas Edition
+
+### Fixed
+
+**The ghost animation now works on every Mac**
+- Until now the walking ghost only appeared on the developer's machine. No package before 1.8 (1.0 through 1.7.1) contained the sprite tiles, and the plugin found them only in the developer's source checkout. On every other Mac the animation silently did not start and the keys showed their text label.
+- 1.8 ships the six sprite sets it uses inside the package (`sprites/tiles/<set>/`, 270 tiles each). The plugin also looks in the installed plugin folder by name, because the plugin's assembly path is not available inside Logi Plugin Service.
+- The fallback into `~/Projects/mxkiro/assets/sprites` is removed, so the developer's machine behaves like a user's.
+
+### New
+
+**Christmas theme**
+- From 1 December through 6 January (by your Mac's local date), the ghost wears a Santa hat and snow falls behind it, on the normal, worried and fire ghosts. Outside that window the normal look returns by itself, without an update.
+- The snow is drawn by code, falls straight down at a steady pace, keeps falling the same way when the ghost turns around, and loops without a jump. Health switching (normal → worried → fire), timing and key tile order are unchanged.
+
+### Changed
+
+**No more silent change to the macOS screenshot settings**
+- Earlier versions turned off the macOS floating screenshot thumbnail (`defaults write com.apple.screencapture show-thumbnail -bool false`) every time the Bridge started, without asking. 1.8 no longer does this.
+- With the thumbnail on (the macOS default), a Screenshot press attaches the image after about 5 seconds, when the thumbnail goes away. To make it instant, turn off **Show Floating Thumbnail** in the Options menu of Cmd+Shift+5. To restore the macOS default after an earlier version changed it, run `defaults delete com.apple.screencapture show-thumbnail`.
+
+### Build
+
+- `scripts/build-release.sh` fails when a packaged sprite set is missing or incomplete (270 tiles per set), when the Christmas art in `assets/christmas/` is missing, or when the Christmas tiles were generated with the placeholder hat or from an older version of the art.
+- `SKIP_PLUGIN_LINK=1 ./scripts/build-release.sh` (or `dotnet build -p:SkipPluginLink=true`) builds without writing the development `.link` file or reloading the installed plugin.
+
+The v1.7 hardening is unchanged: loopback-only control port, per-launch token, Origin/Host rejection, POST-only actions, prompt ids only, no WebSocket server, one-time iPhone upload link, and the consented replacement of a 1.6 Bridge.
+
 ## v1.7.1 — Upgrade from 1.6
 
 ### Fixed

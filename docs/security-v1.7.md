@@ -78,3 +78,19 @@ Defect found and fixed during this run: on the first replace, `launchctl bootout
 reported the job about 30 ms later, because launchd removes the job asynchronously. The plugin reported `ReplaceFailed`
 and did not move the plist, so the 1.6 agent would have loaded again at next login. `LegacyBridge.Replace` now waits up
 to 10 s for the job to go away before it moves the plist. The second run (U3) passed.
+
+## Kirocan 1.8 (Christmas Edition) — test matrix
+
+1.8 is the first release after the 1.7.1 upgrade work and the first that ships the sprite tiles. The Bridge
+change in 1.8 is the removal of the `defaults write com.apple.screencapture show-thumbnail` call; the control
+port code is unchanged. Results are filled in by the art and hardware runs.
+
+| Case | Setup and action | Expected | Result |
+|------|------------------|----------|--------|
+| C1 | Second Mac or second macOS account without `~/Projects/mxkiro`. Install the 1.8 `.lplug4` through Logi Options+, press a prompt key | The ghost walks. `KiroMxConsole.log` shows `Found sprites at: …/Plugins/KiroMxConsole/sprites/tiles/ghost-walk-christmas` (and the other five sets), none under `Projects/mxkiro` | Pending |
+| C2 | Same install, page 1 and page 3 assigned in README order, during 1 Dec – 6 Jan | Hat and snow walk across all 9 keys with aligned tiles; snow falls downward throughout, also when the ghost turns around and at the loop point | Pending |
+| C3 | Main Mac, long session (worried, then fire) | Worried and fire ghosts also wear the hat with snow; switches happen at the start of a walk loop as before | Pending |
+| C4 | `dotnet run --project scripts/verify-season` | 30 Nov 23:59:59 normal, 1 Dec 00:00 Christmas, 6 Jan 23:59:59 Christmas, 7 Jan 00:00 normal, for every health level | Passed in the build loop (all six dates, four levels) |
+| C5 | v1.7 control-port matrix against the Bridge binary in the 1.8 package | No/invalid token 401, `Origin` 403, foreign `Host` 403, GET on `/prompt` and `/session/new` 405, unknown prompt id 400, free-text body 400, single listener `127.0.0.1:9848`, nothing on 9847 | Pending |
+| C6 | U1–U3 re-run with 1.8 over the 1.6 test setup | Same results as U1–U3 above | Pending |
+| C7 | Screenshot press on a Mac with the floating thumbnail on (`defaults read com.apple.screencapture show-thumbnail` absent or 1) | The image attaches to the Kiro chat input after about 5 s; `show-thumbnail` is not written by Kirocan | Pending |
