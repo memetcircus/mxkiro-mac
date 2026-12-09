@@ -18,29 +18,6 @@ namespace Loupedeck.KiroMxConsolePlugin
             SeasonalTheme.Changed += this.OnFaceChanged;
         }
 
-        /// <summary>
-        /// Logi Plugin Service draws a non-empty display name as a text strip under a plugin
-        /// image on the MX Creative Console and shrinks the image to the upper ~70 % of the key
-        /// (the global icon template); only the Loupedeck CT family hides the text. So while
-        /// this key supplies its own image (blocked face, ghost tile, Christmas face) the key
-        /// name is empty and the image fills the key. ImageSize None is the non-key request
-        /// (action list, reset name), which keeps the real name.
-        /// </summary>
-        protected sealed override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize)
-        {
-            if (imageSize != PluginImageSize.None && this.GetCommandImage(actionParameter, imageSize) != null)
-            {
-                return String.Empty;
-            }
-            return this.GetKiroCommandDisplayName(actionParameter, imageSize);
-        }
-
-        /// <summary>
-        /// The key's label text, drawn by Logi when the key has no image of its own.
-        /// </summary>
-        protected virtual String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) =>
-            base.GetCommandDisplayName(actionParameter, imageSize);
-
         protected sealed override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize)
         {
             var blockedText = BridgeSupervisor.BlockedKeyText;

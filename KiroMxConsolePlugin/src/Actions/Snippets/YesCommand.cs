@@ -18,7 +18,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             PluginLog.Info("✅ Go! sent");
         }
 
-        protected override String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) =>
+        protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) =>
             "Go!";
     }
 }

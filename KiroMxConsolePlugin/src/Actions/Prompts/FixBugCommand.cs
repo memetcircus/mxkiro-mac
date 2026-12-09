@@ -8,6 +8,6 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         protected override String PromptId => "fix-bug";
 
-        protected override String GetKiroCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Fix Bug";
+        protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "Fix Bug";
     }
 }
