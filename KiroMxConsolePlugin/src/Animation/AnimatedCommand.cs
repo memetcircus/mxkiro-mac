@@ -26,9 +26,6 @@ namespace Loupedeck.KiroMxConsolePlugin
             }
         }
 
-        // Page 1 (Snippets & Controls) in the README layout
-        protected override Int32 LayoutPage => 1;
-
         protected override BitmapImage GetKiroCommandImage(String actionParameter, PluginImageSize imageSize)
         {
             try

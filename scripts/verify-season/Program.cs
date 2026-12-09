@@ -39,15 +39,16 @@ foreach (var (date, expected) in cases)
 
     Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {date:yyyy-MM-dd HH:mm:ss} → christmas={christmas}  {String.Join("  ", sets)}");
 
-    // Idle key faces: the page background in the window, Logi's label (null) outside it
-    var faces = new String[3];
+    // Idle key faces: the action's own image in the window, Logi's label (null) outside it
+    var actions = new[] { "ScreenshotToChat", "NewSessionCommand", "ExplainCommand" };
+    var faces = new String[actions.Length];
     var facesOk = true;
-    for (var page = 1; page <= 3; page++)
+    for (var i = 0; i < actions.Length; i++)
     {
-        var face = SeasonalTheme.KeyFaceFile(page, christmas);
-        var expectedFace = expected ? $"page-{page}.png" : null;
+        var face = SeasonalTheme.KeyFaceFile(actions[i], christmas);
+        var expectedFace = expected ? $"{actions[i]}.png" : null;
         if (face != expectedFace) { failures++; facesOk = false; }
-        faces[page - 1] = $"page{page}={face ?? "label"}";
+        faces[i] = $"{actions[i]}={face ?? "label"}";
     }
     Console.WriteLine($"{(facesOk ? "PASS" : "FAIL")}  {date:yyyy-MM-dd HH:mm:ss} → key faces  {String.Join("  ", faces)}");
 }

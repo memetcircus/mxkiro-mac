@@ -26,9 +26,6 @@ namespace Loupedeck.KiroMxConsolePlugin
             }
         }
 
-        // Page 3 (Prompt Commands) in the README layout
-        protected override Int32 LayoutPage => 3;
-
         /// <summary>
         /// The Bridge prompt catalog id sent to Kiro chat.
         /// </summary>

@@ -7,14 +7,14 @@
  * - Fire/burning animation frames
  * - Button background templates
  * - Christmas Edition walk sets (Santa hat art + code-drawn snow)
- * - Christmas Edition key-face backgrounds (one per LCD page)
+ * - Christmas Edition key faces (optional, one complete image per action)
  * 
  * Run: npx tsx scripts/generate-sprites.ts [--christmas-only] [--christmas-placeholder]
  */
 
 import { createCanvas, loadImage, Canvas, CanvasRenderingContext2D, Image } from 'canvas';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const CANVAS_SIZE = 360; // 3x3 grid, each tile 120px
@@ -285,7 +285,7 @@ type RGB = [number, number, number];
 interface ChristmasManifest {
   version: 1;
   sets: Record<string, { source: string; placeholder: boolean; sha256: string; background: string }>;
-  keys?: Record<string, { source: string; placeholder: boolean; sha256: string; centre: string }>;
+  keys?: Record<string, { source: string; sha256: string; size: number; warnings: string[] }>;
 }
 
 class ContractError extends Error {}
@@ -613,48 +613,48 @@ async function generateChristmasSets(allowPlaceholder: boolean): Promise<boolean
 
 // --- Christmas key faces ---
 //
-// Input contract (user-supplied, text-free backgrounds, one per README layout page):
-//   assets/christmas/keys/page-1.png  → page 1 Snippets & Controls (deep green centre, holly border)
-//   assets/christmas/keys/page-2.png  → page 2 Utility Controls and Ask Kiro (deep red centre, candy-cane border)
-//   assets/christmas/keys/page-3.png  → page 3 Prompt Commands (dark Kiro-purple centre, snowflake/star border)
-// Rules (a violation fails that page and names the file and rule):
-//   K1. PNG, square, at least 1024x1024, fully opaque.
-//   K2. Flat centre: every pixel of the central 60 % square within 24 per RGB channel of
-//       its per-channel median. Decoration only in the outer 15 % band on each side.
-//   K3. Dark centre: the median centre colour has at least 4.5:1 contrast with white,
-//       because the plugin draws the key's label on it in white.
-//   K4. No text, emoji or snow in the art (judged by eye in the label preview).
-// Output: assets/sprites/keys/christmas/page-N.png at the key size, 116x116.
-
+// Input contract (user-supplied, optional, one complete face per action):
+//   assets/christmas/keys/<ActionClassName>.png, e.g. ScreenshotToChat.png. The image is the
+//   whole key face, illustration and label lettering included; the plugin shows it as-is.
+//   assets/christmas/keys/README.md lists every action, its file name and today's label.
+// Rules (a violation fails that face and names the file and rule):
+//   K1. PNG, square, at least 256x256, fully opaque.
+//   K2. The file name is a Kirocan action class name.
+// Warning only: a corner that is near-white or much lighter than the frame next to it. The key
+// is square, so art with rounded corners on white shows white corners on the LCD.
+// Output: assets/sprites/keys/christmas/<ActionClassName>.png, downscaled to the key size.
+// Actions without a face keep Logi's normal label, in the window as outside it.
 const KEY_INPUT_DIR = join(CHRISTMAS_DIR, 'keys');
 const KEY_OUTPUT_DIR = join(OUTPUT_DIR, 'keys', 'christmas');
-const KEY_FACE_SIZE = 116; // PluginImageSize.Width116, the MX Creative Console key
-const KEY_CENTRE_SHARE = 0.6;
-const KEY_CENTRE_TOLERANCE = 24;
-const KEY_MIN_CONTRAST = 4.5;
+const KEY_FACE_SIZE = 116; // PluginImageSize.Width116: what Logi asks for on the MX Creative Console
+const KEY_MIN_SIZE = 256;
+const ACTIONS_DIR = join(REPO_DIR, 'KiroMxConsolePlugin', 'src', 'Actions');
 
-const KEY_PAGES = [
-  { file: 'page-1.png', placeholderCentre: '#0f4a2a', placeholderBorder: '#c62828' },
-  { file: 'page-2.png', placeholderCentre: '#7a1414', placeholderBorder: '#f5f5f5' },
-  { file: 'page-3.png', placeholderCentre: '#2a1352', placeholderBorder: '#ffd54f' },
-];
-
-function relativeLuminance([r, g, b]: RGB): number {
-  const lin = (v: number) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+/** Class names of every Kirocan key action (KiroCommand subclasses) in the plugin source. */
+function kirocanActionNames(): Set<string> {
+  const names = new Set<string>();
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith('.cs')) {
+        const re = /public\s+class\s+(\w+)\s*:\s*(KiroCommand|AnimatedCommand|AnimatedPromptCommand)\b/g;
+        for (const m of readFileSync(path, 'utf8').matchAll(re)) names.add(m[1]);
+      }
+    }
   };
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  walk(ACTIONS_DIR);
+  return names;
 }
 
-/** Enforce key rules K1-K3. Returns the median centre colour. */
-function checkKeyInput(input: Canvas, label: string): RGB {
+/** Enforce rule K1. Returns corner warnings (empty when the corners look fine). */
+function checkKeyFace(input: Canvas, label: string): string[] {
   const side = input.width;
   if (input.width !== input.height) {
     throw new ContractError(`${label}: rule K1 (square) — image is ${input.width}x${input.height}`);
   }
-  if (side < 1024) {
-    throw new ContractError(`${label}: rule K1 (at least 1024x1024) — image is ${side}x${side}`);
+  if (side < KEY_MIN_SIZE) {
+    throw new ContractError(`${label}: rule K1 (at least ${KEY_MIN_SIZE}x${KEY_MIN_SIZE}) — image is ${side}x${side}`);
   }
   const data = input.getContext('2d').getImageData(0, 0, side, side).data;
   for (let i = 3; i < data.length; i += 4) {
@@ -663,135 +663,109 @@ function checkKeyInput(input: Canvas, label: string): RGB {
       throw new ContractError(`${label}: rule K1 (fully opaque) — alpha ${data[i]} at (${p % side}, ${Math.floor(p / side)})`);
     }
   }
-
-  const lo = Math.round((side * (1 - KEY_CENTRE_SHARE)) / 2);
-  const hi = side - lo;
-  const channels: number[][] = [[], [], []];
-  for (let y = lo; y < hi; y++) {
-    for (let x = lo; x < hi; x++) {
-      const i = (y * side + x) * 4;
-      channels[0].push(data[i]);
-      channels[1].push(data[i + 1]);
-      channels[2].push(data[i + 2]);
+  const px = (x: number, y: number): RGB => {
+    const i = (y * side + x) * 4;
+    return [data[i], data[i + 1], data[i + 2]];
+  };
+  const light = ([r, g, b]: RGB) => (r + g + b) / 3;
+  const warnings: string[] = [];
+  const edge = side - 1;
+  const inset = Math.round(side * 0.15); // inside the art even with a large corner radius
+  const corners: [string, number, number, number, number][] = [
+    ['top-left', 0, 0, inset, inset],
+    ['top-right', edge, 0, edge - inset, inset],
+    ['bottom-left', 0, edge, inset, edge - inset],
+    ['bottom-right', edge, edge, edge - inset, edge - inset],
+  ];
+  for (const [name, cx, cy, ix, iy] of corners) {
+    const corner = px(cx, cy);
+    const inner = px(ix, iy);
+    const nearWhite = Math.min(...corner) >= 225;
+    if (nearWhite || light(corner) - light(inner) > 80) {
+      warnings.push(
+        `${name} corner pixel is ${toHex(corner)}${nearWhite ? ' (near white)' : `, much lighter than the art at ${toHex(inner)}`} — ` +
+        'rounded corners on a light background? The key is square, so this shows as light corners on the LCD.'
+      );
     }
   }
-  const centre = channels.map((c) => {
-    const sorted = Float64Array.from(c).sort();
-    return sorted[sorted.length >> 1];
-  }) as RGB;
-
-  for (let y = lo; y < hi; y++) {
-    for (let x = lo; x < hi; x++) {
-      const i = (y * side + x) * 4;
-      const d = Math.max(Math.abs(data[i] - centre[0]), Math.abs(data[i + 1] - centre[1]), Math.abs(data[i + 2] - centre[2]));
-      if (d > KEY_CENTRE_TOLERANCE) {
-        throw new ContractError(
-          `${label}: rule K2 (flat centre, central ${KEY_CENTRE_SHARE * 100} % square) — pixel at (${x}, ${y}) ` +
-          `differs from the centre colour ${toHex(centre)} by ${d} (limit ${KEY_CENTRE_TOLERANCE})`
-        );
-      }
-    }
-  }
-
-  const contrast = 1.05 / (relativeLuminance(centre) + 0.05);
-  if (contrast < KEY_MIN_CONTRAST) {
-    throw new ContractError(
-      `${label}: rule K3 (dark centre) — centre colour ${toHex(centre)} has ${contrast.toFixed(2)}:1 contrast ` +
-      `with white text (minimum ${KEY_MIN_CONTRAST}:1)`
-    );
-  }
-  return centre;
+  return warnings;
 }
 
 /**
- * TEMPORARY placeholder key background for pipeline testing only. Crude on purpose and
- * marked "TEMP"; build-release.sh refuses to package faces generated with it.
+ * Downscale by repeated halving to twice the target size, then one exact 2:1 step. Ending on
+ * a 2:1 step keeps lettering sharper than a final fractional resize.
  */
-function drawPlaceholderKey(centre: string, border: string): Canvas {
-  const side = 1024;
-  const band = Math.round(side * 0.15);
-  const canvas = createCanvas(side, side);
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = centre;
-  ctx.fillRect(0, 0, side, side);
-  ctx.fillStyle = border;
-  for (let i = 0; i < 8; i++) {
-    const t = band / 2 + (i * (side - band)) / 7;
-    for (const [x, y] of [[t, band / 2], [t, side - band / 2], [band / 2, t], [side - band / 2, t]]) {
-      ctx.beginPath();
-      ctx.arc(x, y, band * 0.28, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.font = `bold ${Math.round(band * 0.5)}px Arial`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffeb3b';
-  ctx.fillText('TEMP', side / 2, side - band / 2);
-  return canvas;
+function downscale(input: Canvas, size: number): Canvas {
+  let current = input;
+  if (current.width > size * 2) current = resizeTo(current, size * 2);
+  return resizeTo(current, size);
 }
 
-/** Downscale by repeated halving, then once to the target size, for a clean small image. */
-function downscale(input: Canvas, size: number): Canvas {
+function resizeTo(input: Canvas, size: number): Canvas {
   let current = input;
   while (current.width / 2 >= size) {
     const half = createCanvas(Math.round(current.width / 2), Math.round(current.height / 2));
     const ctx = half.getContext('2d');
     ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(current, 0, 0, half.width, half.height);
     current = half;
   }
   const out = createCanvas(size, size);
   const ctx = out.getContext('2d');
   ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(current, 0, 0, size, size);
   return out;
 }
 
-async function generateChristmasKeyFaces(allowPlaceholder: boolean): Promise<boolean> {
+async function generateChristmasKeyFaces(): Promise<boolean> {
   const manifest = readManifest();
-  manifest.keys ??= {};
+  const previous = manifest.keys ?? {};
+  manifest.keys = {};
+  const actions = kirocanActionNames();
   let ok = true;
-  let generated = 0;
   mkdirSync(KEY_OUTPUT_DIR, { recursive: true });
-  for (const page of KEY_PAGES) {
-    const inputPath = join(KEY_INPUT_DIR, page.file);
-    const name = page.file.replace(/\.png$/, '');
-    let input: Canvas;
-    let placeholder: boolean;
-    let source: string;
-    let hash: string;
-    if (existsSync(inputPath)) {
-      input = imageToCanvas(await loadImage(inputPath));
-      placeholder = false;
-      source = relative(REPO_DIR, inputPath);
-      hash = sha256(inputPath);
-    } else if (allowPlaceholder) {
-      input = drawPlaceholderKey(page.placeholderCentre, page.placeholderBorder);
-      placeholder = true;
-      source = `${relative(REPO_DIR, inputPath)} (placeholder)`;
-      hash = createHash('sha256').update(input.toBuffer('image/png')).digest('hex');
-    } else {
-      console.warn(`⚠️  ${relative(REPO_DIR, inputPath)} not found — key face ${name} left unchanged (use --christmas-placeholder for a temporary face)`);
-      continue;
-    }
-
+  const inputs = existsSync(KEY_INPUT_DIR)
+    ? readdirSync(KEY_INPUT_DIR).filter((f) => !f.startsWith('.') && f.toLowerCase() !== 'readme.md').sort()
+    : [];
+  const written = new Set<string>();
+  for (const file of inputs) {
+    const inputPath = join(KEY_INPUT_DIR, file);
+    const source = relative(REPO_DIR, inputPath);
+    const name = file.replace(/\.png$/, '');
     try {
-      console.log(`🎄 Generating key face ${name} from ${source}${placeholder ? ' — TEMPORARY PLACEHOLDER' : ''}...`);
-      const centre = checkKeyInput(input, source);
-      const out = downscale(input, KEY_FACE_SIZE);
-      writeFileSync(join(KEY_OUTPUT_DIR, page.file), out.toBuffer('image/png', { compressionLevel: 9 }));
-      manifest.keys[name] = { source, placeholder, sha256: hash, centre: toHex(centre) };
-      generated++;
-      console.log(`   ✅ ${KEY_FACE_SIZE}x${KEY_FACE_SIZE} face written (centre ${toHex(centre)})`);
+      if (!file.endsWith('.png')) {
+        throw new ContractError(`${source}: rule K1 (PNG named <ActionClassName>.png)`);
+      }
+      if (!actions.has(name)) {
+        throw new ContractError(`${source}: rule K2 (action class name) — "${name}" is not a Kirocan action; see assets/christmas/keys/README.md`);
+      }
+      const input = imageToCanvas(await loadImage(inputPath));
+      const warnings = checkKeyFace(input, source);
+      const outPath = join(KEY_OUTPUT_DIR, `${name}.png`);
+      writeFileSync(outPath, downscale(input, KEY_FACE_SIZE).toBuffer('image/png', { compressionLevel: 9 }));
+      manifest.keys[name] = { source, sha256: sha256(inputPath), size: KEY_FACE_SIZE, warnings };
+      written.add(`${name}.png`);
+      console.log(`🎄 Key face ${name}: ${input.width}px → ${KEY_FACE_SIZE}px, ${statSync(outPath).size} bytes`);
+      for (const w of warnings) console.warn(`   ⚠  ${source}: ${w}`);
     } catch (error) {
       if (!(error instanceof ContractError)) throw error;
       console.error(`❌ ${error.message}`);
-      console.error(`   Key face ${name} left unchanged.`);
       ok = false;
+      // A broken input must not leave an older face in the package
+      if (previous[name]) console.error(`   Previous ${name} face removed.`);
     }
   }
-  if (generated > 0) writeFileSync(MANIFEST_PATH, JSON.stringify(manifest, null, 2) + '\n');
+  // Faces whose input is gone or broken are removed, so the package only carries current art
+  for (const file of readdirSync(KEY_OUTPUT_DIR)) {
+    if (file.endsWith('.png') && !written.has(file)) {
+      rmSync(join(KEY_OUTPUT_DIR, file));
+      console.log(`   Removed ${relative(REPO_DIR, join(KEY_OUTPUT_DIR, file))} (no current input)`);
+    }
+  }
+  console.log(`🎄 Christmas key faces: ${written.size} of ${actions.size} actions have one; the others keep their normal label`);
+  writeFileSync(MANIFEST_PATH, JSON.stringify(manifest, null, 2) + '\n');
   return ok;
 }
 
@@ -965,7 +939,7 @@ function generateButtonTemplates(): void {
 //
 // Flags:
 //   --christmas-only         generate only the three Christmas sets and the key faces
-//   --christmas-placeholder  use a TEMPORARY hat / key face where an assets/christmas/ input is missing
+//   --christmas-placeholder  use a TEMPORARY hat where an assets/christmas/ ghost input is missing
 
 (async () => {
   const args = process.argv.slice(2);
@@ -983,7 +957,7 @@ function generateButtonTemplates(): void {
   }
 
   const christmasOk = await generateChristmasSets(allowPlaceholder);
-  const keysOk = await generateChristmasKeyFaces(allowPlaceholder);
+  const keysOk = await generateChristmasKeyFaces();
 
   if (!christmasOnly) {
     generateGhostFaces();

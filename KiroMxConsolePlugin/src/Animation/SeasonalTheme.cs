@@ -34,12 +34,11 @@ namespace Loupedeck.KiroMxConsolePlugin
         }
 
         /// <summary>
-        /// Christmas key-face background for a key on README layout page 1, 2 or 3
-        /// (sprites/keys/christmas/page-N.png), or null outside the window, which
-        /// leaves the key to Logi's own label.
+        /// Christmas key-face image for an action (sprites/keys/christmas/&lt;ActionClassName&gt;.png),
+        /// or null outside the window, which leaves the key to Logi's own label.
         /// </summary>
-        public static String KeyFaceFile(Int32 layoutPage, Boolean christmas) =>
-            christmas && layoutPage >= 1 && layoutPage <= 3 ? $"page-{layoutPage}.png" : null;
+        public static String KeyFaceFile(String actionName, Boolean christmas) =>
+            christmas && !String.IsNullOrEmpty(actionName) ? actionName + ".png" : null;
 
         /// <summary>
         /// Raised once when the local date enters or leaves the Christmas window,

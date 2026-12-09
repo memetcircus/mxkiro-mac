@@ -6,13 +6,15 @@
  *   <set>-contact.png  6x5 grid of all 30 frames, numbered
  *   <set>-loop.png     frames 27, 28, 29, 0, 1, 2 (loop seam)
  *   <set>.gif          10 fps animated loop (needs ffmpeg)
+ * And, when Christmas key faces exist (default: <tiles>/../keys/christmas):
+ *   key-faces-proof.png  each face at key size next to a 3x enlargement, to proofread the lettering
  *
- * Run: npm run preview:sprites -- --out <dir> [--tiles <dir>] [--sets a,b,c]
+ * Run: npm run preview:sprites -- --out <dir> [--tiles <dir>] [--sets a,b,c] [--faces <dir>]
  */
 
 import { createCanvas, loadImage, Canvas } from 'canvas';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -39,6 +41,8 @@ const sets = (arg('--sets') ?? 'ghost-walk-christmas,ghost-walk-worried-christma
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
+const facesDir = resolve(arg('--faces') ?? join(tilesDir, '..', 'keys', 'christmas'));
+const ZOOM = 3;
 
 async function assembleFrame(setDir: string, frame: number): Promise<Canvas> {
   const canvas = createCanvas(FRAME_SIZE, FRAME_SIZE);
@@ -71,6 +75,29 @@ function sheet(frames: Canvas[], indices: number[], cols: number): Canvas {
     ctx.fillStyle = '#ffffff';
     ctx.fillText(`frame ${String(frame).padStart(2, '0')}`, x + 8, y + label / 2);
     ctx.drawImage(frames[frame], x, y + label);
+  });
+  return canvas;
+}
+
+/** Each face at its packaged size (what the key shows) beside a pixel-exact 3x enlargement. */
+async function keyFacesProof(files: string[]): Promise<Canvas> {
+  const images = await Promise.all(files.map((f) => loadImage(join(facesDir, f))));
+  const size = Math.max(...images.map((i) => i.width));
+  const pad = 16;
+  const rowHeight = size * ZOOM + pad * 2 + 22;
+  const canvas = createCanvas(pad * 3 + size + size * ZOOM, files.length * rowHeight);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = BEZEL;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.font = 'bold 16px Arial';
+  ctx.textBaseline = 'middle';
+  ctx.imageSmoothingEnabled = false;
+  images.forEach((img, n) => {
+    const y = n * rowHeight;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(`${files[n].replace(/\.png$/, '')} — ${img.width}x${img.height} as on the key | 3x enlargement`, pad, y + pad);
+    ctx.drawImage(img, pad, y + pad + 22, img.width, img.height);
+    ctx.drawImage(img, pad * 2 + size, y + pad + 22, img.width * ZOOM, img.height * ZOOM);
   });
   return canvas;
 }
@@ -123,5 +150,13 @@ function findFfmpeg(): string | null {
         rmSync(tmp, { recursive: true, force: true });
       }
     }
+  }
+  const faces = existsSync(facesDir) ? readdirSync(facesDir).filter((f) => f.endsWith('.png')).sort() : [];
+  if (faces.length > 0) {
+    const proof = join(outDir, 'key-faces-proof.png');
+    writeFileSync(proof, (await keyFacesProof(faces)).toBuffer('image/png'));
+    console.log(`🎄 ${faces.length} key face(s): ${proof}`);
+  } else {
+    console.log(`🎄 No Christmas key faces in ${facesDir}`);
   }
 })();

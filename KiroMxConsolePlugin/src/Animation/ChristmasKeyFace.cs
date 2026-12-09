@@ -5,42 +5,42 @@ namespace Loupedeck.KiroMxConsolePlugin
     using System.IO;
 
     /// <summary>
-    /// Idle key faces for the Christmas window: the page's background from
-    /// sprites/keys/christmas/page-N.png with the key's label on top. Outside the
-    /// window, or when the backgrounds are not installed, Draw returns null and Logi
+    /// Idle key faces for the Christmas window: one complete image per action, artwork and
+    /// lettering included, at sprites/keys/christmas/&lt;ActionClassName&gt;.png, shown as-is.
+    /// Outside the window, or for an action without an image, Draw returns null and Logi
     /// draws the label as before.
     /// </summary>
     internal static class ChristmasKeyFace
     {
         private static readonly Object Lock = new Object();
-        private static readonly Dictionary<String, Byte[]> Backgrounds = new Dictionary<String, Byte[]>();
+        private static readonly Dictionary<String, Byte[]> Faces = new Dictionary<String, Byte[]>(StringComparer.Ordinal);
         private static Boolean _loaded;
 
-        public static BitmapImage Draw(Int32 layoutPage, String label, PluginImageSize imageSize)
+        public static BitmapImage Draw(String actionName, PluginImageSize imageSize)
         {
-            var file = SeasonalTheme.KeyFaceFile(layoutPage, SeasonalTheme.IsChristmasNow());
+            var file = SeasonalTheme.KeyFaceFile(actionName, SeasonalTheme.IsChristmasNow());
             if (file == null)
             {
                 return null;
             }
-            var background = GetBackground(file);
-            return background == null ? null : KeyFaceRenderer.Render(background, label, imageSize);
+            var face = GetFace(file);
+            return face == null ? null : KeyFaceRenderer.Render(face, imageSize);
         }
 
-        private static Byte[] GetBackground(String file)
+        private static Byte[] GetFace(String file)
         {
             lock (Lock)
             {
                 if (!_loaded)
                 {
                     _loaded = true;
-                    LoadBackgrounds();
+                    LoadFaces();
                 }
-                return Backgrounds.TryGetValue(file, out var bytes) ? bytes : null;
+                return Faces.TryGetValue(file, out var bytes) ? bytes : null;
             }
         }
 
-        private static void LoadBackgrounds()
+        private static void LoadFaces()
         {
             var candidates = new List<String>();
             foreach (var root in GhostAnimationManager.PackageRoots())
@@ -55,16 +55,11 @@ namespace Loupedeck.KiroMxConsolePlugin
                     {
                         continue;
                     }
-                    for (var page = 1; page <= 3; page++)
+                    foreach (var path in Directory.GetFiles(dir, "*.png"))
                     {
-                        var file = SeasonalTheme.KeyFaceFile(page, christmas: true);
-                        var path = Path.Combine(dir, file);
-                        if (File.Exists(path))
-                        {
-                            Backgrounds[file] = File.ReadAllBytes(path);
-                        }
+                        Faces[Path.GetFileName(path)] = File.ReadAllBytes(path);
                     }
-                    PluginLog.Info($"🎄 Found Christmas key faces at: {dir} ({Backgrounds.Count} of 3)");
+                    PluginLog.Info($"🎄 Found Christmas key faces at: {dir} ({Faces.Count})");
                     return;
                 }
                 catch (Exception ex)
@@ -72,7 +67,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                     PluginLog.Warning($"🎄 Could not read Christmas key faces at {dir}: {ex.Message}");
                 }
             }
-            PluginLog.Info($"🎄 Christmas key faces not found — keys keep their normal label. Tried: {String.Join("; ", candidates)}");
+            PluginLog.Info($"🎄 No Christmas key faces installed — keys keep their normal label. Tried: {String.Join("; ", candidates)}");
         }
     }
 }

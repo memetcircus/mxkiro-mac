@@ -15,9 +15,8 @@ CHRISTMAS_DIR="$PROJECT_DIR/assets/christmas"
 SPRITE_SETS="ghost-walk ghost-walk-worried ghost-walk-fire ghost-walk-christmas ghost-walk-worried-christmas ghost-walk-fire-christmas"
 # Christmas set → user-supplied input under assets/christmas/
 CHRISTMAS_INPUTS="ghost-walk-christmas:ghost_icon_new_new.png ghost-walk-worried-christmas:ghost_icon_worried.png ghost-walk-fire-christmas:ghost_icon_onfire_new.png"
-# Christmas key faces: generated assets/sprites/keys/christmas/<page>.png from user-supplied assets/christmas/keys/<page>.png
+# Optional Christmas key faces: generated assets/sprites/keys/christmas/<Action>.png from user-supplied assets/christmas/keys/<Action>.png
 KEYS_DIR="$PROJECT_DIR/assets/sprites/keys/christmas"
-KEY_PAGES="page-1 page-2 page-3"
 # SKIP_PLUGIN_LINK=1 builds without writing the dev .link file or reloading the installed plugin
 DOTNET_EXTRA_ARGS=()
 if [ "${SKIP_PLUGIN_LINK:-0}" = "1" ]; then
@@ -123,35 +122,41 @@ for entry in $CHRISTMAS_INPUTS; do
   fi
 done
 echo "   ✅ Christmas sets generated from the current real art"
-for page in $KEY_PAGES; do
-  if [ ! -f "$KEYS_DIR/$page.png" ]; then
-    echo "❌ Christmas key face missing: assets/sprites/keys/christmas/$page.png"
-    echo "$SPRITE_HINT"
-    exit 1
-  fi
-  if [ ! -f "$CHRISTMAS_DIR/keys/$page.png" ]; then
-    echo "❌ Christmas key art missing: assets/christmas/keys/$page.png"
-    echo "   The release never ships the placeholder key face. Add the real art, then:"
-    echo "$SPRITE_HINT"
-    exit 1
-  fi
-  hash=$(shasum -a 256 "$CHRISTMAS_DIR/keys/$page.png" | awk '{print $1}')
-  if ! result=$(node -e '
-    const fs = require("fs");
-    const [manifestPath, page, hash] = process.argv.slice(1);
-    let m;
-    try { m = JSON.parse(fs.readFileSync(manifestPath, "utf8")); } catch { console.log("manifest missing or unreadable"); process.exit(1); }
-    const e = m.keys && m.keys[page];
-    if (!e) { console.log("no manifest entry"); process.exit(1); }
-    if (e.placeholder !== false) { console.log("face was generated from the placeholder"); process.exit(1); }
-    if (e.sha256 !== hash) { console.log("face was generated from a different version of the art"); process.exit(1); }
-  ' "$TILES_DIR/christmas-manifest.json" "$page" "$hash"); then
-    echo "❌ key face $page: $result (assets/sprites/tiles/christmas-manifest.json)"
-    echo "$SPRITE_HINT"
-    exit 1
-  fi
-done
-echo "   ✅ Christmas key faces generated from the current real art"
+# Key faces are optional: a missing face is fine (Logi's label), a broken or stale one is not.
+if ! node -e '
+  const fs = require("fs"); const path = require("path"); const crypto = require("crypto");
+  const [root, manifestPath] = process.argv.slice(1);
+  const inDir = path.join(root, "assets/christmas/keys"), outDir = path.join(root, "assets/sprites/keys/christmas");
+  const pngs = (d) => fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith(".png")).sort() : [];
+  const actions = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) walk(p);
+    else if (e.name.endsWith(".cs")) for (const m of fs.readFileSync(p, "utf8").matchAll(/public\s+class\s+(\w+)\s*:\s*(KiroCommand|AnimatedCommand|AnimatedPromptCommand)\b/g)) actions.push(m[1]);
+  } };
+  walk(path.join(root, "KiroMxConsolePlugin/src/Actions"));
+  let keys = {};
+  try { keys = JSON.parse(fs.readFileSync(manifestPath, "utf8")).keys || {}; } catch { console.log("❌ assets/sprites/tiles/christmas-manifest.json missing or unreadable"); process.exit(1); }
+  let bad = false;
+  const inputs = pngs(inDir), outputs = pngs(outDir);
+  for (const f of inputs) {
+    const name = f.slice(0, -4), e = keys[name];
+    const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(inDir, f))).digest("hex");
+    if (!e || !outputs.includes(f)) { console.log(`❌ key face ${name}: assets/christmas/keys/${f} was not generated (broken input, or generator not run)`); bad = true; }
+    else if (e.sha256 !== hash) { console.log(`❌ key face ${name}: generated from a different version of assets/christmas/keys/${f}`); bad = true; }
+    else for (const w of e.warnings || []) console.log(`   ⚠  key face ${name}: ${w}`);
+  }
+  for (const f of outputs) if (!inputs.includes(f)) { console.log(`❌ key face ${f.slice(0, -4)}: assets/sprites/keys/christmas/${f} has no input in assets/christmas/keys/`); bad = true; }
+  if (bad) process.exit(1);
+  const withFace = actions.filter((a) => outputs.includes(a + ".png")).sort();
+  const without = actions.filter((a) => !outputs.includes(a + ".png")).sort();
+  console.log(`   🎄 Christmas key faces: ${withFace.length} of ${actions.length} actions`);
+  console.log(`      with a face: ${withFace.join(", ") || "none"}`);
+  console.log(`      normal label: ${without.join(", ") || "none"}`);
+' "$PROJECT_DIR" "$TILES_DIR/christmas-manifest.json"; then
+  echo "$SPRITE_HINT"
+  exit 1
+fi
 
 # ─── Step 1: Compile Bridge binary ───
 echo "🔨 Compiling Bridge binary with bun..."
@@ -186,12 +191,12 @@ for set in $SPRITE_SETS; do
     exit 1
   fi
 done
-for page in $KEY_PAGES; do
-  if [ ! -f "$PLUGIN_DIR/bin/Release/sprites/keys/christmas/$page.png" ]; then
-    echo "❌ Release output sprites/keys/christmas/$page.png missing"
-    exit 1
-  fi
-done
+expected_faces=$(find "$KEYS_DIR" -maxdepth 1 -type f -name '*.png' 2>/dev/null | wc -l | tr -d ' ')
+copied_faces=$(find "$PLUGIN_DIR/bin/Release/sprites/keys/christmas" -maxdepth 1 -type f -name '*.png' 2>/dev/null | wc -l | tr -d ' ')
+if [ "$copied_faces" != "$expected_faces" ]; then
+  echo "❌ Release output sprites/keys/christmas has $copied_faces key faces (expected $expected_faces)"
+  exit 1
+fi
 echo "   ✅ Sprites and key faces copied to Release output"
 
 # ─── Step 4: Pack .lplug4 ───
@@ -204,7 +209,7 @@ logiplugintool verify "$OUTPUT"
 echo "   Sprite tiles in package:"
 unzip -l "$OUTPUT" | awk '{print $4}' | grep '^sprites/tiles/.*\.png$' | cut -d/ -f3 | sort | uniq -c | sed 's/^/     /'
 echo "   Christmas key faces in package:"
-unzip -l "$OUTPUT" | awk '{print $4}' | grep '^sprites/keys/christmas/.*\.png$' | sed 's/^/     /'
+unzip -l "$OUTPUT" | awk '$4 ~ /^sprites\/keys\/christmas\/.*\.png$/ {print "     " $1 " bytes  " $4}'
 
 echo ""
 echo "╔══════════════════════════════════════╗"

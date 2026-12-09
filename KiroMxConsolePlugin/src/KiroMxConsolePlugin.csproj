@@ -59,10 +59,12 @@
           DestinationFolder="$(OutputPath)..\sprites\tiles\%(SpriteFiles.Set)"
           SkipUnchangedFiles="true" />
     <Message Text="👻 Copied @(SpriteFiles->Count()) sprite tiles to $(OutputPath)..\sprites\tiles\" Importance="High" />
-    <!-- Christmas key-face backgrounds, one per LCD page, at sprites/keys/christmas/ -->
+    <!-- Optional Christmas key faces, one per action, at sprites/keys/christmas/<ActionClassName>.png.
+         The folder is recreated so a removed face does not linger in the output. -->
     <ItemGroup>
-      <KeyFaceFiles Include="$(MSBuildThisFileDirectory)..\..\assets\sprites\keys\christmas\page-*.png" />
+      <KeyFaceFiles Include="$(MSBuildThisFileDirectory)..\..\assets\sprites\keys\christmas\*.png" />
     </ItemGroup>
+    <RemoveDir Directories="$(OutputPath)..\sprites\keys\christmas" />
     <Copy SourceFiles="@(KeyFaceFiles)"
           DestinationFolder="$(OutputPath)..\sprites\keys\christmas"
           SkipUnchangedFiles="true" />
