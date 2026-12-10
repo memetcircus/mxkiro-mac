@@ -41,7 +41,8 @@ MX Creative Console → C# Plugin (Logi SDK) → HTTP → Bridge Service (Node.j
 
 - **C# Plugin** — Runs inside Logi Plugin Service, renders LCD animations, sends HTTP requests
 - **Bridge Service** — Node.js orchestrator on `127.0.0.1:9848` (loopback only, token-authenticated), routes commands to Kiro IDE
-- **Kiro Hooks** — IDE events (`promptSubmit`, `agentStop`) notify Bridge of state changes
+- **Session files** — the Bridge reads Kiro's turn records in `~/.kiro/sessions` (read-only) to know when Kiro is answering, so no setup is needed
+- **Kiro Hooks** (optional) — IDE events (`promptSubmit`, `agentStop`) notify the Bridge a little faster
 - **AppleScript** — Keyboard simulation for Kiro IDE interaction (Cmd+L, Ctrl+C, Cmd+Shift+4, etc.)
 
 ## What this plugin exposes on your network
