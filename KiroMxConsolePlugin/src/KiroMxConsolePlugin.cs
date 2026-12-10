@@ -15,6 +15,8 @@ namespace Loupedeck.KiroMxConsolePlugin
         private static readonly HttpClient Http = new HttpClient();
         private Timer _statePoller;
         private Process _bridgeProcess;
+        private readonly Object _bridgeOutputLock = new Object();
+        private readonly Queue<String> _bridgeOutputTail = new Queue<String>();
 
         public override Boolean UsesApplicationApiOnly => true;
         public override Boolean HasNoApplication => true;
@@ -84,12 +86,6 @@ namespace Loupedeck.KiroMxConsolePlugin
             KnownBridgePaths(this.GetType().Assembly.Location).FirstOrDefault(File.Exists);
         private void StartBridge()
         {
-            if (this.ResolveBridgePath() == null)
-            {
-                PluginLog.Warning("Bridge binary not found in any known location");
-                BridgeSupervisor.OnBinaryMissing();
-                return;
-            }
             // Check who holds the port. Probe without the token: a hardened Bridge
             // answers 401; a 1.6 or older Bridge answers 200. In that case nothing
             // else is ever sent to it.
@@ -109,9 +105,11 @@ namespace Loupedeck.KiroMxConsolePlugin
             BridgeSupervisor.OnProbeResult(status, body);
         }
         /// <summary>
-        /// Starts the plugin's own Bridge with the per-launch token.
+        /// Starts the plugin's own Bridge with the per-launch token. Returns null on success,
+        /// else a short reason for the key face and the Options+ status. An exit that was not
+        /// requested by StopBridge is reported to BridgeSupervisor.OnOwnBridgeExited.
         /// </summary>
-        private Boolean SpawnOwnBridge()
+        private String SpawnOwnBridge()
         {
             try
             {
@@ -119,7 +117,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                 if (bridgePath == null)
                 {
                     PluginLog.Warning("Bridge binary not found in any known location");
-                    return false;
+                    return "the bridge program is missing from the plugin";
                 }
                 var startInfo = new ProcessStartInfo
                 {
@@ -134,24 +132,96 @@ namespace Loupedeck.KiroMxConsolePlugin
                     (Environment.GetEnvironmentVariable("PATH") ?? "");
                 // Per-launch shared secret for the control port
                 startInfo.Environment["KIROCAN_TOKEN"] = BridgeAuth.Token;
-                this._bridgeProcess = Process.Start(startInfo);
-                PluginLog.Info($"Bridge started (PID: {this._bridgeProcess?.Id})");
-                return this._bridgeProcess != null;
+                lock (this._bridgeOutputLock)
+                {
+                    this._bridgeOutputTail.Clear();
+                }
+                var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+                process.OutputDataReceived += (_, e) => this.KeepBridgeOutput(e.Data);
+                process.ErrorDataReceived += (_, e) => this.KeepBridgeOutput(e.Data);
+                process.Exited += (_, _) => this.OnBridgeProcessExited(process);
+                // Set before Start, so an exit right after start is still recognised as ours.
+                this._bridgeProcess = process;
+                try
+                {
+                    process.Start();
+                }
+                catch
+                {
+                    this._bridgeProcess = null;
+                    throw;
+                }
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+                PluginLog.Info($"Bridge started (PID: {process.Id})");
+                return null;
             }
             catch (Exception ex)
             {
                 PluginLog.Error($"Failed to start bridge: {ex.Message}");
-                return false;
+                // Win32Exception carries the errno; its plain text is e.g. "Bad CPU type in executable".
+                return ex is System.ComponentModel.Win32Exception w
+                    ? new System.ComponentModel.Win32Exception(w.NativeErrorCode).Message
+                    : ex.Message;
             }
+        }
+
+        private void KeepBridgeOutput(String line)
+        {
+            if (String.IsNullOrWhiteSpace(line))
+            {
+                return;
+            }
+            lock (this._bridgeOutputLock)
+            {
+                this._bridgeOutputTail.Enqueue(line.Trim());
+                while (this._bridgeOutputTail.Count > 20)
+                {
+                    this._bridgeOutputTail.Dequeue();
+                }
+            }
+        }
+
+        private void OnBridgeProcessExited(Process process)
+        {
+            if (!ReferenceEquals(process, this._bridgeProcess))
+            {
+                return; // Stopped by StopBridge, or an earlier process
+            }
+            Int32 code;
+            try
+            {
+                process.WaitForExit(); // flushes the asynchronous output events
+                code = process.ExitCode;
+            }
+            catch
+            {
+                code = -1;
+            }
+            String last;
+            lock (this._bridgeOutputLock)
+            {
+                last = this._bridgeOutputTail.LastOrDefault(l => l.StartsWith("error:", StringComparison.OrdinalIgnoreCase))
+                    ?? this._bridgeOutputTail.LastOrDefault();
+            }
+            var reason = $"the bridge stopped, exit code {code}";
+            if (!String.IsNullOrEmpty(last))
+            {
+                reason += ": " + (last.Length > 160 ? last.Substring(0, 160) + "…" : last);
+            }
+            BridgeSupervisor.OnOwnBridgeExited(reason);
         }
         private void StopBridge()
         {
+            var process = this._bridgeProcess;
+            // Cleared first, so the Exited handler treats this exit as requested.
+            this._bridgeProcess = null;
             try
             {
-                if (this._bridgeProcess != null && !this._bridgeProcess.HasExited)
+                if (process != null && !process.HasExited)
                 {
-                    this._bridgeProcess.Kill();
-                    this._bridgeProcess.Dispose();
+                    process.Kill();
+                    process.Dispose();
                     PluginLog.Info("Bridge stopped");
                 }
             }

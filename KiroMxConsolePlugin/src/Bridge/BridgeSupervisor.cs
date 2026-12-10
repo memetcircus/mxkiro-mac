@@ -18,6 +18,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         Replacing,
         ReplaceFailed,
         PortBusy,
+        StartFailed,
     }
 
     /// <summary>
@@ -26,16 +27,24 @@ namespace Loupedeck.KiroMxConsolePlugin
     /// shows "Old bridge / Press to fix" and Logi Options+ shows a plugin error. A key press
     /// opens the "Replace Old Bridge" dialog; only a yes there touches the old Bridge.
     /// As soon as the port is free the plugin starts its own Bridge, without a reload.
+    /// When the plugin's own Bridge cannot start or stops by itself, every key shows
+    /// "Bridge failed / Press to retry" and Options+ shows the reason; a key press retries,
+    /// at most once every 5 s.
     /// </summary>
     public static class BridgeSupervisor
     {
         private const String SupportUrl = "https://github.com/memetcircus/mxkiro-mac#upgrading-from-16-or-older";
         private const String SupportUrlTitle = "How to fix";
+        private const String TroubleshootingUrl = "https://github.com/memetcircus/mxkiro-mac#troubleshooting";
+        private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
 
         private static readonly Object Gate = new Object();
         private static BridgeState _state = BridgeState.Starting;
         private static Action<PluginStatus, String, String, String> _setStatus;
-        private static Func<Boolean> _spawnOwnBridge;
+        private static Func<String> _spawnOwnBridge;
+        private static Boolean _ownBridgeExited;
+        private static String _ownBridgeExitReason;
+        private static DateTime _lastStartAttemptUtc = DateTime.MinValue;
         private static IReadOnlyList<String> _knownBridgePaths = Array.Empty<String>();
         private static Int32 _tickCount;
         private static Int32 _tickBusy;
@@ -70,6 +79,8 @@ namespace Loupedeck.KiroMxConsolePlugin
             BridgeState.AwaitingConsent => "Old bridge\nSee dialog",
             BridgeState.Replacing => "Replacing\nold bridge",
             BridgeState.PortBusy => "Port 9848\nin use",
+            BridgeState.StartFailed => "Bridge failed\nPress to retry",
+            BridgeState.Starting => "Starting\nbridge",
             _ => null,
         };
 
@@ -81,7 +92,7 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         public static void Initialize(
             Action<PluginStatus, String, String, String> setStatus,
-            Func<Boolean> spawnOwnBridge,
+            Func<String> spawnOwnBridge,
             IReadOnlyList<String> knownBridgePaths)
         {
             _setStatus = setStatus;
@@ -97,7 +108,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// <summary>
         /// Sets the state, then updates the plugin status and redraws the keys.
         /// </summary>
-        private static void Transition(BridgeState next, PluginStatus? status, String message)
+        private static void Transition(BridgeState next, PluginStatus? status, String message, String url = SupportUrl)
         {
             lock (Gate)
             {
@@ -114,7 +125,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                     }
                     else
                     {
-                        _setStatus?.Invoke(status.Value, message, SupportUrl, SupportUrlTitle);
+                        _setStatus?.Invoke(status.Value, message, url, SupportUrlTitle);
                     }
                 }
                 catch (Exception ex)
@@ -154,17 +165,89 @@ namespace Loupedeck.KiroMxConsolePlugin
             PluginStatus.Error,
             $"Port 9848 is used by another program ({owner}). Kirocan starts its bridge as soon as the port is free.");
 
+        private static void SetStartFailed(String reason) => Transition(
+            BridgeState.StartFailed,
+            PluginStatus.Error,
+            $"The Kirocan bridge could not start ({reason}). Press any Kirocan key to try again.",
+            TroubleshootingUrl);
+
         /// <summary>
-        /// Starts the plugin's own Bridge and moves to Ready. Used at load and whenever the
-        /// port becomes free, so no plugin reload is needed.
+        /// Starts the plugin's own Bridge. Used at load, whenever the port becomes free and
+        /// on a retry, so no plugin reload is needed. Returns null on success, else the reason.
         /// </summary>
-        private static Boolean StartOwnBridge()
+        private static String StartOwnBridge()
         {
             if (_shutdown)
             {
-                return false;
+                return "the plugin is unloading";
             }
-            return _spawnOwnBridge?.Invoke() ?? false;
+            lock (Gate)
+            {
+                _ownBridgeExited = false;
+                _ownBridgeExitReason = null;
+                _lastStartAttemptUtc = DateTime.UtcNow;
+            }
+            if (_spawnOwnBridge == null)
+            {
+                return "no start method";
+            }
+            return _spawnOwnBridge();
+        }
+
+        /// <summary>
+        /// Moves to Ready after the own Bridge was started, unless it already exited.
+        /// </summary>
+        private static void SetReadyAfterSpawn()
+        {
+            String exitReason;
+            lock (Gate)
+            {
+                exitReason = _ownBridgeExited ? _ownBridgeExitReason : null;
+            }
+            if (exitReason != null)
+            {
+                SetStartFailed(exitReason);
+            }
+            else
+            {
+                SetReady();
+            }
+        }
+
+        /// <summary>
+        /// Called by the plugin when its own Bridge process exits without being stopped.
+        /// From Ready the keys go to "Bridge failed"; before Ready, SetReadyAfterSpawn sees it.
+        /// </summary>
+        public static void OnOwnBridgeExited(String reason)
+        {
+            if (_shutdown)
+            {
+                return;
+            }
+            Boolean wasReady;
+            lock (Gate)
+            {
+                _ownBridgeExited = true;
+                _ownBridgeExitReason = reason;
+                wasReady = _state == BridgeState.Ready;
+            }
+            PluginLog.Warning($"Own bridge exited: {reason}");
+            if (wasReady)
+            {
+                SetStartFailed(reason);
+            }
+        }
+
+        private static void StartOrFail()
+        {
+            var error = StartOwnBridge();
+            if (error != null)
+            {
+                PluginLog.Warning($"Own bridge could not be started: {error}");
+                SetStartFailed(error);
+                return;
+            }
+            SetReadyAfterSpawn();
         }
 
         /// <summary>
@@ -175,11 +258,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             if (status == null)
             {
-                if (!StartOwnBridge())
-                {
-                    PluginLog.Warning("Own bridge could not be started");
-                }
-                SetReady();
+                StartOrFail();
                 return;
             }
 
@@ -215,8 +294,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                     return;
                 }
                 // It went away between the probe and the check.
-                StartOwnBridge();
-                SetReady();
+                StartOrFail();
                 return;
             }
 
@@ -225,11 +303,6 @@ namespace Loupedeck.KiroMxConsolePlugin
             PluginLog.Warning($"Port 9848 answered /health with {(Int32)status}; not a Kirocan bridge");
             SetPortBusy(owner);
         }
-
-        /// <summary>
-        /// No Bridge binary was found: keep the previous behavior and let requests go out.
-        /// </summary>
-        public static void OnBinaryMissing() => SetReady();
 
         private static Boolean IsLegacyHealth(String body)
         {
@@ -289,15 +362,12 @@ namespace Loupedeck.KiroMxConsolePlugin
                     {
                         return;
                     }
-                    PluginLog.Info("Port 9848 is free, starting own bridge");
-                    if (!StartOwnBridge())
-                    {
-                        return;
-                    }
-                    // Claim Ready under the lock so a key press cannot open the dialog now.
-                    _state = BridgeState.Ready;
+                    // Claim Starting under the lock so a key press cannot open the dialog now.
+                    _state = BridgeState.Starting;
                 }
-                SetReady();
+                PluginLog.Info("Port 9848 is free, starting own bridge");
+                // On failure the state leaves the blocked-idle set, so Tick does not retry in a loop.
+                StartOrFail();
             }
             catch (Exception ex)
             {
@@ -317,6 +387,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             BridgeState state;
             var ask = false;
+            var retry = false;
             lock (Gate)
             {
                 state = _state;
@@ -328,12 +399,24 @@ namespace Loupedeck.KiroMxConsolePlugin
                     _state = BridgeState.AwaitingConsent;
                     ask = true;
                 }
+                else if (!_shutdown &&
+                    state == BridgeState.StartFailed &&
+                    DateTime.UtcNow - _lastStartAttemptUtc >= RetryInterval)
+                {
+                    _state = BridgeState.Starting;
+                    retry = true;
+                }
             }
             PluginLog.Info($"Request {what} not sent: bridge state is {state}");
             if (ask)
             {
                 Transition(BridgeState.AwaitingConsent, null, null);
                 Task.Run(ConsentAndReplace);
+            }
+            else if (retry)
+            {
+                Transition(BridgeState.Starting, PluginStatus.Warning, "Starting the Kirocan bridge…", TroubleshootingUrl);
+                Task.Run(StartOrFail);
             }
         }
 
@@ -377,12 +460,8 @@ namespace Loupedeck.KiroMxConsolePlugin
                 {
                     return;
                 }
-                if (!StartOwnBridge())
-                {
-                    SetReplaceFailed("the Kirocan bridge could not be started");
-                    return;
-                }
-                SetReady();
+                // The old Bridge is gone; a start failure from here is a Bridge problem.
+                StartOrFail();
             }
             catch (Exception ex)
             {
@@ -400,13 +479,9 @@ namespace Loupedeck.KiroMxConsolePlugin
             {
                 SetPortBusy(finding.UnknownDescription);
             }
-            else if (StartOwnBridge())
-            {
-                SetReady();
-            }
             else
             {
-                SetReplaceFailed("the Kirocan bridge could not be started");
+                StartOrFail();
             }
         }
 
