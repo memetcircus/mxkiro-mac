@@ -505,8 +505,8 @@ namespace Loupedeck.KiroMxConsolePlugin
             try
             {
                 var ownPid = _ownBridgePid?.Invoke();
-                // Cheap first pass: no 1.6-shaped listener, nothing to identify.
-                if (LegacyBridge.LegacyShapedListenerPids(ownPid).Count == 0)
+                // Cheap first pass: no 1.6-shaped listener and no agent plist, nothing to identify.
+                if (LegacyBridge.LegacyShapedListenerPids(ownPid).Count == 0 && !System.IO.File.Exists(LegacyBridge.AgentPlistPath))
                 {
                     return;
                 }
@@ -561,9 +561,14 @@ namespace Loupedeck.KiroMxConsolePlugin
                 {
                     // Our Bridge holds 127.0.0.1:9848 itself; wait for the old one to go.
                     var ownPid = _ownBridgePid?.Invoke();
+                    // Same rule as the finding, without its log line (this runs every 2 s).
                     if (LegacyBridge.LegacyShapedListenerPids(ownPid).Any(pid =>
-                            LegacyBridge.Classify(pid, _knownBridgePaths, out _) != LegacyKind.Unknown) ||
-                        LegacyBridge.IsMatchedAgentLoaded())
+                            LegacyBridge.Classify(pid, _knownBridgePaths, out _) != LegacyKind.Unknown))
+                    {
+                        return;
+                    }
+                    var agent = LegacyBridge.ReadAgent();
+                    if (agent.IsLegacySource && (agent.IsLoaded || agent.Exists))
                     {
                         return;
                     }

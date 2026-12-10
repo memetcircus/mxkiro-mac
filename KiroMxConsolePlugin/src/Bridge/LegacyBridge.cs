@@ -26,6 +26,11 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// <summary>True only when the plist is the one Kirocan's own installer wrote.</summary>
         public Boolean Matches { get; init; }
         public Boolean IsLoaded { get; init; }
+        /// <summary>
+        /// True when the agent's packages/bridge has no src/auth.ts: 1.6 or older source,
+        /// which serves the control port without a token. 1.7 added auth.ts.
+        /// </summary>
+        public Boolean IsLegacySource { get; init; }
     }
 
     internal sealed class LegacyProcess
@@ -253,6 +258,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                 WorkingDirectory = workingDirectory,
                 Matches = matches,
                 IsLoaded = isLoaded,
+                IsLegacySource = matches && !File.Exists(Path.Combine(workingDirectory, "src", "auth.ts")),
             };
         }
 
@@ -364,15 +370,16 @@ namespace Loupedeck.KiroMxConsolePlugin
             }
 
             var agentWillRestart = agent.Matches && agent.IsLoaded;
-            // Next to our own Bridge, only a 1.6-shaped Kirocan listener is a finding: a
-            // loaded matched agent alone may run 1.7+ source (dev installs).
+            // Next to our own Bridge: a 1.6-shaped Kirocan listener, or Kirocan's launch agent
+            // (loaded, or its plist present for the next login) running 1.6 source. An agent
+            // running 1.7+ source (dev installs) is not a finding.
             var isOurs = coexisting
-                ? processes.Count > 0
+                ? processes.Count > 0 || (agent.IsLegacySource && (agent.IsLoaded || agent.Exists))
                 : unknown == null && (processes.Count > 0 || agentWillRestart);
 
             PluginLog.Info(
                 $"Legacy bridge check: listeners [{String.Join(", ", processes.Select(p => $"{p.Pid}={p.Kind} ({p.Where})"))}], " +
-                $"agent {agent.PlistPath} exists={agent.Exists} matches={agent.Matches} loaded={agent.IsLoaded}, " +
+                $"agent {agent.PlistPath} exists={agent.Exists} matches={agent.Matches} loaded={agent.IsLoaded} legacySource={agent.IsLegacySource}, " +
                 $"{(coexisting ? $"next to the running bridge (own PID {ownPid?.ToString() ?? "none"})" : "port probe")}, ours={isOurs}");
 
             return new LegacyFinding
