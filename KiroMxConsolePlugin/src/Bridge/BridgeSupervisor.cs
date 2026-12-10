@@ -37,14 +37,17 @@ namespace Loupedeck.KiroMxConsolePlugin
         private const String SupportUrlTitle = "How to fix";
         private const String TroubleshootingUrl = "https://github.com/memetcircus/mxkiro-mac#troubleshooting";
         private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan ExitProbeInterval = TimeSpan.FromSeconds(30);
 
         private static readonly Object Gate = new Object();
         private static BridgeState _state = BridgeState.Starting;
         private static Action<PluginStatus, String, String, String> _setStatus;
         private static Func<String> _spawnOwnBridge;
+        private static Action _reprobe;
         private static Boolean _ownBridgeExited;
         private static String _ownBridgeExitReason;
         private static DateTime _lastStartAttemptUtc = DateTime.MinValue;
+        private static DateTime _lastExitProbeUtc = DateTime.MinValue;
         private static IReadOnlyList<String> _knownBridgePaths = Array.Empty<String>();
         private static Int32 _tickCount;
         private static Int32 _tickBusy;
@@ -93,12 +96,15 @@ namespace Loupedeck.KiroMxConsolePlugin
         public static void Initialize(
             Action<PluginStatus, String, String, String> setStatus,
             Func<String> spawnOwnBridge,
-            IReadOnlyList<String> knownBridgePaths)
+            IReadOnlyList<String> knownBridgePaths,
+            Action reprobe = null)
         {
             _setStatus = setStatus;
             _spawnOwnBridge = spawnOwnBridge;
+            _reprobe = reprobe;
             _knownBridgePaths = knownBridgePaths;
             _shutdown = false;
+            _lastExitProbeUtc = DateTime.MinValue;
             lock (Gate)
             {
                 _state = BridgeState.Starting;
@@ -195,7 +201,9 @@ namespace Loupedeck.KiroMxConsolePlugin
         }
 
         /// <summary>
-        /// Moves to Ready after the own Bridge was started, unless it already exited.
+        /// Moves to Ready after the own Bridge was started, unless it already exited. The
+        /// exit check and the Ready write share one lock, so OnOwnBridgeExited either runs
+        /// before (and is seen here) or after (and sees Ready).
         /// </summary>
         private static void SetReadyAfterSpawn()
         {
@@ -203,20 +211,53 @@ namespace Loupedeck.KiroMxConsolePlugin
             lock (Gate)
             {
                 exitReason = _ownBridgeExited ? _ownBridgeExitReason : null;
+                if (exitReason == null)
+                {
+                    _state = BridgeState.Ready;
+                }
+            }
+            if (exitReason != null)
+            {
+                SetStartFailed(exitReason);
+                return;
+            }
+            SetReady();
+            // An exit that landed between the lock and SetReady was overwritten by it.
+            lock (Gate)
+            {
+                exitReason = _ownBridgeExited && _state == BridgeState.Ready ? _ownBridgeExitReason : null;
             }
             if (exitReason != null)
             {
                 SetStartFailed(exitReason);
             }
+        }
+
+        /// <summary>
+        /// Retries through the load probe, so whatever holds port 9848 by now is classified
+        /// as at load: a 1.7+ Bridge is adopted, a 1.6 Bridge gets the consent flow, a
+        /// foreign program shows "Port 9848 in use", and only a free port starts our own.
+        /// </summary>
+        private static void Reprobe()
+        {
+            if (_shutdown)
+            {
+                return;
+            }
+            if (_reprobe != null)
+            {
+                _reprobe();
+            }
             else
             {
-                SetReady();
+                StartOrFail();
             }
         }
 
         /// <summary>
         /// Called by the plugin when its own Bridge process exits without being stopped.
         /// From Ready the keys go to "Bridge failed"; before Ready, SetReadyAfterSpawn sees it.
+        /// If another program now listens on 9848, the probe runs once to classify it.
         /// </summary>
         public static void OnOwnBridgeExited(String reason)
         {
@@ -235,6 +276,43 @@ namespace Loupedeck.KiroMxConsolePlugin
             if (wasReady)
             {
                 SetStartFailed(reason);
+            }
+            // Another program holds the port now (for example a 1.6 launch agent that won
+            // it at login): classify it once through the probe. Nothing listening means
+            // the Bridge itself failed; that waits for a key press. At most one such probe
+            // every 30 s, so a listener the probe cannot classify cannot cause a loop.
+            Boolean portTaken;
+            try
+            {
+                portTaken = LegacyBridge.ListenerPids().Count > 0;
+            }
+            catch
+            {
+                portTaken = false;
+            }
+            if (portTaken)
+            {
+                Task.Run(() =>
+                {
+                    // An exit before Ready settles in SetReadyAfterSpawn; wait for it (≤ 2 s).
+                    for (var i = 0; i < 40 && State == BridgeState.Starting; i++)
+                    {
+                        Thread.Sleep(50);
+                    }
+                    lock (Gate)
+                    {
+                        if (_shutdown || _state != BridgeState.StartFailed ||
+                            DateTime.UtcNow - _lastExitProbeUtc < ExitProbeInterval)
+                        {
+                            return;
+                        }
+                        _lastExitProbeUtc = DateTime.UtcNow;
+                        _state = BridgeState.Starting;
+                        _lastStartAttemptUtc = DateTime.UtcNow;
+                    }
+                    PluginLog.Info("Port 9848 is held by another program, probing it");
+                    Reprobe();
+                });
             }
         }
 
@@ -404,6 +482,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                     DateTime.UtcNow - _lastStartAttemptUtc >= RetryInterval)
                 {
                     _state = BridgeState.Starting;
+                    _lastStartAttemptUtc = DateTime.UtcNow;
                     retry = true;
                 }
             }
@@ -416,7 +495,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             else if (retry)
             {
                 Transition(BridgeState.Starting, PluginStatus.Warning, "Starting the Kirocan bridge…", TroubleshootingUrl);
-                Task.Run(StartOrFail);
+                Task.Run(Reprobe);
             }
         }
 

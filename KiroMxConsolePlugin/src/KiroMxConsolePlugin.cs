@@ -49,7 +49,8 @@ namespace Loupedeck.KiroMxConsolePlugin
                     }
                 },
                 this.SpawnOwnBridge,
-                KnownBridgePaths(this.GetType().Assembly.Location));
+                KnownBridgePaths(this.GetType().Assembly.Location),
+                this.StartBridge);
             // Start embedded bridge binary, unless an old Bridge holds the port
             this.StartBridge();
             // Poll bridge state every 500ms to sync animation quickly

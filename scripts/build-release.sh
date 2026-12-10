@@ -166,11 +166,13 @@ fi
 echo "🔨 Compiling Bridge binary with bun (x86_64 + arm64)..."
 cd "$BRIDGE_DIR"
 BRIDGE_SLICES="$(mktemp -d)"
-for target in x64 arm64; do
+# x64-baseline (no AVX2 needed) so older Intel Macs do not crash with SIGILL; a local
+# Bridge does not need the faster instruction set.
+for target in x64-baseline arm64; do
   "$BUN" build --compile --target="bun-darwin-$target" src/index.ts --outfile "$BRIDGE_SLICES/mxkiro-bridge-$target"
   codesign --force --sign - "$BRIDGE_SLICES/mxkiro-bridge-$target"
 done
-lipo -create "$BRIDGE_SLICES/mxkiro-bridge-x64" "$BRIDGE_SLICES/mxkiro-bridge-arm64" \
+lipo -create "$BRIDGE_SLICES/mxkiro-bridge-x64-baseline" "$BRIDGE_SLICES/mxkiro-bridge-arm64" \
   -output "$PLUGIN_DIR/bin/mxkiro-bridge"
 rm -rf "$BRIDGE_SLICES"
 bridge_archs="$(lipo -archs "$PLUGIN_DIR/bin/mxkiro-bridge")"
