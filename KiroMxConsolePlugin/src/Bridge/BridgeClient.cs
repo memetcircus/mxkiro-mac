@@ -35,6 +35,8 @@ namespace Loupedeck.KiroMxConsolePlugin
                 BridgeSupervisor.OnBlockedRequest(what);
                 return false;
             }
+            // A key press also checks (throttled, in the background) for a 1.6 Bridge next to ours.
+            BridgeSupervisor.OnRequestSent();
             using var request = BridgeAuth.NewRequest(method, path, jsonBody);
             using var response = await Http.SendAsync(request);
 

@@ -50,7 +50,8 @@ namespace Loupedeck.KiroMxConsolePlugin
                 },
                 this.SpawnOwnBridge,
                 KnownBridgePaths(this.GetType().Assembly.Location),
-                this.StartBridge);
+                this.StartBridge,
+                this.OwnBridgePid);
             // Start embedded bridge binary, unless an old Bridge holds the port
             this.StartBridge();
             // Poll bridge state every 500ms to sync animation quickly
@@ -172,6 +173,20 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// Keeps the Bridge's last stderr lines. Only lines starting with "error" are ever
         /// used as a reason: the Bridge also writes warnings to stderr.
         /// </summary>
+        /// <summary>The PID of the Bridge this plugin started, while it runs; else null.</summary>
+        private Int32? OwnBridgePid()
+        {
+            try
+            {
+                var process = this._bridgeProcess;
+                return process != null && !process.HasExited ? process.Id : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private void KeepBridgeError(String line)
         {
             if (String.IsNullOrWhiteSpace(line))
@@ -248,6 +263,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             if (BridgeSupervisor.AllowsRequests)
             {
                 this.PollBridgeState();
+                BridgeSupervisor.TickWhileReady();
             }
             else
             {

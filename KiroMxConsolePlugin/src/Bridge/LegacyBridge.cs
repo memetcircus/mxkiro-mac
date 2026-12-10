@@ -56,6 +56,7 @@ namespace Loupedeck.KiroMxConsolePlugin
     {
         public const String AgentLabel = "com.mxkiro.bridge";
         private const Int32 ControlPort = 9848;
+        private const Int32 LegacyWsPort = 9847;
         private const Int32 SIGTERM = 15;
 
         private const String Lsof = "/usr/sbin/lsof";
@@ -125,6 +126,45 @@ namespace Loupedeck.KiroMxConsolePlugin
                 .Where(pid => pid > 0)
                 .Distinct()
                 .ToList();
+        }
+
+        /// <summary>
+        /// PIDs listening on 9848 or 9847 on any address family, except the plugin's own
+        /// Bridge, whose listen addresses show a Kirocan 1.6 shape: anything on 9847, or
+        /// 9848 on an address other than 127.0.0.1. A 1.7+ Bridge listens on
+        /// 127.0.0.1:9848 only, so an adopted 1.7+ Bridge (also a dev one) never matches.
+        /// A 1.6 Bridge binds *:9848, so it can share the port with ours on 127.0.0.1.
+        /// </summary>
+        public static IReadOnlyList<Int32> LegacyShapedListenerPids(Int32? ownPid)
+        {
+            var (_, output) = RunTool(Lsof, new[] { "-nP", $"-iTCP:{ControlPort}", $"-iTCP:{LegacyWsPort}", "-sTCP:LISTEN", "-Fpn" }, 5000);
+            var result = new List<Int32>();
+            var pid = 0;
+            foreach (var line in output.Split('\n'))
+            {
+                if (line.StartsWith("p"))
+                {
+                    pid = Int32.TryParse(line.Substring(1), out var p) ? p : 0;
+                    continue;
+                }
+                if (!line.StartsWith("n") || pid <= 0 || pid == ownPid || result.Contains(pid))
+                {
+                    continue;
+                }
+                var name = line.Substring(1);
+                var colon = name.LastIndexOf(':');
+                if (colon < 0)
+                {
+                    continue;
+                }
+                var host = name.Substring(0, colon);
+                var port = name.Substring(colon + 1);
+                if (port == LegacyWsPort.ToString() || (port == ControlPort.ToString() && host != "127.0.0.1"))
+                {
+                    result.Add(pid);
+                }
+            }
+            return result;
         }
 
         /// <summary>
@@ -296,31 +336,44 @@ namespace Loupedeck.KiroMxConsolePlugin
         }
 
         /// <summary>
-        /// Looks at who holds port 9848 and at the Kirocan launch agent.
+        /// Looks at who holds port 9848 and at the Kirocan launch agent. With ownPid set
+        /// (the plugin's own Bridge is running), only Kirocan 1.6-shaped listeners next to
+        /// it are examined (LegacyShapedListenerPids), and an unidentified one is logged
+        /// but left alone: it is not on Kirocan's 127.0.0.1 port.
         /// </summary>
-        public static LegacyFinding Find(IReadOnlyList<String> knownBridgePaths)
+        public static LegacyFinding Find(IReadOnlyList<String> knownBridgePaths, Boolean coexisting = false, Int32? ownPid = null)
         {
             var agent = ReadAgent();
             var processes = new List<LegacyProcess>();
             String unknown = null;
 
-            foreach (var pid in ListenerPids())
+            foreach (var pid in coexisting ? LegacyShapedListenerPids(ownPid) : ListenerPids())
             {
                 var kind = Classify(pid, knownBridgePaths, out var where);
-                if (kind == LegacyKind.Unknown && unknown == null)
+                if (kind == LegacyKind.Unknown)
                 {
                     var name = String.IsNullOrEmpty(where) ? "unknown program" : Path.GetFileName(where);
-                    unknown = $"{name}, PID {pid}";
+                    if (coexisting)
+                    {
+                        PluginLog.Warning($"Another program listens next to the Kirocan bridge ({name}, PID {pid}); left alone");
+                        continue;
+                    }
+                    unknown ??= $"{name}, PID {pid}";
                 }
                 processes.Add(new LegacyProcess { Pid = pid, Kind = kind, Where = where });
             }
 
             var agentWillRestart = agent.Matches && agent.IsLoaded;
-            var isOurs = unknown == null && (processes.Count > 0 || agentWillRestart);
+            // Next to our own Bridge, only a 1.6-shaped Kirocan listener is a finding: a
+            // loaded matched agent alone may run 1.7+ source (dev installs).
+            var isOurs = coexisting
+                ? processes.Count > 0
+                : unknown == null && (processes.Count > 0 || agentWillRestart);
 
             PluginLog.Info(
                 $"Legacy bridge check: listeners [{String.Join(", ", processes.Select(p => $"{p.Pid}={p.Kind} ({p.Where})"))}], " +
-                $"agent {agent.PlistPath} exists={agent.Exists} matches={agent.Matches} loaded={agent.IsLoaded}, ours={isOurs}");
+                $"agent {agent.PlistPath} exists={agent.Exists} matches={agent.Matches} loaded={agent.IsLoaded}, " +
+                $"{(coexisting ? $"next to the running bridge (own PID {ownPid?.ToString() ?? "none"})" : "port probe")}, ours={isOurs}");
 
             return new LegacyFinding
             {
@@ -336,9 +389,11 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// <summary>
         /// Stops the Kirocan 1.6 Bridge: boots out the launch agent, moves its plist
         /// unchanged to ~/.kiro-mx/disabled-launch-agents/, then stops each re-verified
-        /// listener (SIGTERM, SIGKILL after 5 s) and waits for port 9848 to be free.
+        /// listener (SIGTERM, SIGKILL after 5 s) and waits for port 9848 to be free. With
+        /// ownPid set, only 1.6-shaped Kirocan listeners are stopped, the plugin's own Bridge
+        /// keeps running, and the wait ends when none of them is left.
         /// </summary>
-        public static Boolean Replace(IReadOnlyList<String> knownBridgePaths, out String failureReason)
+        public static Boolean Replace(IReadOnlyList<String> knownBridgePaths, out String failureReason, Boolean coexisting = false, Int32? ownPid = null)
         {
             failureReason = null;
             var agent = ReadAgent();
@@ -385,9 +440,13 @@ namespace Loupedeck.KiroMxConsolePlugin
 
             // 3. Stop every re-verified Kirocan listener still on the port.
             var signalled = new List<Int32>();
-            foreach (var pid in ListenerPids())
+            foreach (var pid in coexisting ? LegacyShapedListenerPids(ownPid) : ListenerPids())
             {
                 var kind = Classify(pid, knownBridgePaths, out var where);
+                if (kind == LegacyKind.Unknown && coexisting)
+                {
+                    continue; // not Kirocan's, and not on Kirocan's 127.0.0.1 port
+                }
                 if (kind == LegacyKind.Unknown)
                 {
                     failureReason = $"port 9848 is now used by another program ({Path.GetFileName(where ?? "unknown")}, PID {pid})";
@@ -424,17 +483,19 @@ namespace Loupedeck.KiroMxConsolePlugin
                 }
             }
 
-            // 5. Wait for the port to be free.
+            // 5. Wait for the port to be free (or, next to our own Bridge, for the old ones to go).
             deadline = DateTime.UtcNow.AddSeconds(10);
             while (DateTime.UtcNow < deadline)
             {
-                if (ListenerPids().Count == 0)
+                if (coexisting
+                    ? !LegacyShapedListenerPids(ownPid).Any(pid => Classify(pid, knownBridgePaths, out _) != LegacyKind.Unknown)
+                    : ListenerPids().Count == 0)
                 {
                     return true;
                 }
                 Thread.Sleep(500);
             }
-            failureReason = "port 9848 did not become free";
+            failureReason = coexisting ? "the old bridge did not stop" : "port 9848 did not become free";
             return false;
         }
     }

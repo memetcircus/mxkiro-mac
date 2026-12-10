@@ -52,6 +52,13 @@ namespace Loupedeck.KiroMxConsolePlugin
         private static IReadOnlyList<String> _knownBridgePaths = Array.Empty<String>();
         private static Int32 _tickCount;
         private static Int32 _tickBusy;
+        private static Func<Int32?> _ownBridgePid;
+        private static Int32 _readyTickCount;
+        private static Int32 _legacyCheckBusy;
+        private static DateTime _lastPressCheckUtc = DateTime.MinValue;
+        private static readonly TimeSpan PressCheckInterval = TimeSpan.FromSeconds(5);
+        /// <summary>True when the old Bridge was found next to a running Kirocan Bridge.</summary>
+        private static volatile Boolean _coexisting;
         private static volatile Boolean _shutdown;
 
         /// <summary>
@@ -109,11 +116,15 @@ namespace Loupedeck.KiroMxConsolePlugin
             Action<PluginStatus, String, String, String> setStatus,
             Func<String> spawnOwnBridge,
             IReadOnlyList<String> knownBridgePaths,
-            Action reprobe = null)
+            Action reprobe = null,
+            Func<Int32?> ownBridgePid = null)
         {
             _setStatus = setStatus;
             _spawnOwnBridge = spawnOwnBridge;
             _reprobe = reprobe;
+            _ownBridgePid = ownBridgePid;
+            _coexisting = false;
+            _readyTickCount = 0;
             _knownBridgePaths = knownBridgePaths;
             _shutdown = false;
             _lastExitProbeUtc = DateTime.MinValue;
@@ -161,7 +172,11 @@ namespace Loupedeck.KiroMxConsolePlugin
             }
         }
 
-        private static void SetReady() => Transition(BridgeState.Ready, PluginStatus.Normal, null);
+        private static void SetReady()
+        {
+            _coexisting = false;
+            Transition(BridgeState.Ready, PluginStatus.Normal, null);
+        }
 
         private static void SetOldBridgeDetected() => Transition(
             BridgeState.OldBridgeDetected,
@@ -446,6 +461,82 @@ namespace Loupedeck.KiroMxConsolePlugin
         }
 
         /// <summary>
+        /// Called every 500 ms while Ready: 5 s after Ready and then every 30 s, checks in
+        /// the background (lsof, no HTTP) for a Kirocan 1.6 Bridge listening next to the
+        /// running one, for example a 1.6 launch agent that started after the plugin and
+        /// bound *:9848 and *:9847, reachable from the network. Found: OldBridgeDetected.
+        /// </summary>
+        public static void TickWhileReady()
+        {
+            if (_shutdown || State != BridgeState.Ready)
+            {
+                return;
+            }
+            if (Interlocked.Increment(ref _readyTickCount) % 60 != 10)
+            {
+                return;
+            }
+            Task.Run(CheckNextToRunningBridge);
+        }
+
+        /// <summary>
+        /// Called for every request that is sent while Ready: the same check, at most once
+        /// every 5 s, in the background. The request itself goes to 127.0.0.1, our Bridge.
+        /// </summary>
+        public static void OnRequestSent()
+        {
+            lock (Gate)
+            {
+                if (_shutdown || _state != BridgeState.Ready || DateTime.UtcNow - _lastPressCheckUtc < PressCheckInterval)
+                {
+                    return;
+                }
+                _lastPressCheckUtc = DateTime.UtcNow;
+            }
+            Task.Run(CheckNextToRunningBridge);
+        }
+
+        private static void CheckNextToRunningBridge()
+        {
+            if (Interlocked.Exchange(ref _legacyCheckBusy, 1) == 1)
+            {
+                return;
+            }
+            try
+            {
+                var ownPid = _ownBridgePid?.Invoke();
+                // Cheap first pass: no 1.6-shaped listener, nothing to identify.
+                if (LegacyBridge.LegacyShapedListenerPids(ownPid).Count == 0)
+                {
+                    return;
+                }
+                var finding = LegacyBridge.Find(_knownBridgePaths, coexisting: true, ownPid: ownPid);
+                if (!finding.IsOurs)
+                {
+                    return;
+                }
+                lock (Gate)
+                {
+                    if (_shutdown || _state != BridgeState.Ready)
+                    {
+                        return;
+                    }
+                    _coexisting = true;
+                }
+                PluginLog.Warning("A Kirocan 1.6 bridge is listening next to this one; requests are blocked until it is replaced");
+                SetOldBridgeDetected();
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Warning($"Old bridge check failed: {ex.Message}");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _legacyCheckBusy, 0);
+            }
+        }
+
+        /// <summary>
         /// Called every 500 ms while requests are blocked. Every 4th call (2 s) checks,
         /// with lsof only and no HTTP, whether port 9848 is free and no Kirocan 1.6 launch
         /// agent is loaded; then the plugin starts its own Bridge.
@@ -466,6 +557,28 @@ namespace Loupedeck.KiroMxConsolePlugin
             }
             try
             {
+                if (_coexisting)
+                {
+                    // Our Bridge holds 127.0.0.1:9848 itself; wait for the old one to go.
+                    var ownPid = _ownBridgePid?.Invoke();
+                    if (LegacyBridge.LegacyShapedListenerPids(ownPid).Any(pid =>
+                            LegacyBridge.Classify(pid, _knownBridgePaths, out _) != LegacyKind.Unknown) ||
+                        LegacyBridge.IsMatchedAgentLoaded())
+                    {
+                        return;
+                    }
+                    lock (Gate)
+                    {
+                        if (_shutdown || !IsBlockedIdle(_state))
+                        {
+                            return;
+                        }
+                        _state = BridgeState.Starting;
+                    }
+                    PluginLog.Info("The old bridge next to ours is gone, probing the port again");
+                    Reprobe();
+                    return;
+                }
                 if (LegacyBridge.ListenerPids().Count > 0 || LegacyBridge.IsMatchedAgentLoaded())
                 {
                     return;
@@ -539,7 +652,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         {
             try
             {
-                var finding = LegacyBridge.Find(_knownBridgePaths);
+                var finding = FindForConsent();
                 if (!finding.IsOurs)
                 {
                     ResolveNotOurs(finding);
@@ -559,20 +672,28 @@ namespace Loupedeck.KiroMxConsolePlugin
 
                 Transition(BridgeState.Replacing, PluginStatus.Warning, "Replacing the old Kirocan bridge…");
 
-                finding = LegacyBridge.Find(_knownBridgePaths);
+                finding = FindForConsent();
                 if (!finding.IsOurs)
                 {
                     ResolveNotOurs(finding);
                     return;
                 }
 
-                if (!LegacyBridge.Replace(_knownBridgePaths, out var reason))
+                var coexisting = _coexisting;
+                if (!LegacyBridge.Replace(_knownBridgePaths, out var reason, coexisting, coexisting ? _ownBridgePid?.Invoke() : null))
                 {
                     SetReplaceFailed(reason);
                     return;
                 }
                 if (_shutdown)
                 {
+                    return;
+                }
+                if (coexisting)
+                {
+                    // Our Bridge kept running on 127.0.0.1: the probe adopts it (401) instead
+                    // of starting a second one, or starts ours if it has gone meanwhile.
+                    Reprobe();
                     return;
                 }
                 // The old Bridge is gone; a start failure from here is a Bridge problem.
@@ -588,8 +709,17 @@ namespace Loupedeck.KiroMxConsolePlugin
             }
         }
 
+        private static LegacyFinding FindForConsent() => _coexisting
+            ? LegacyBridge.Find(_knownBridgePaths, coexisting: true, ownPid: _ownBridgePid?.Invoke())
+            : LegacyBridge.Find(_knownBridgePaths);
+
         private static void ResolveNotOurs(LegacyFinding finding)
         {
+            if (_coexisting)
+            {
+                Reprobe();
+                return;
+            }
             if (finding.UnknownDescription != null)
             {
                 SetPortBusy(finding.UnknownDescription);
