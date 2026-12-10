@@ -7,6 +7,7 @@ import { ConfigManager } from './config-manager.js';
 import { SessionMonitor } from './session-monitor.js';
 import { ShortcutExecutor } from './shortcut-executor.js';
 import { isFileScopedPrompt } from './prompt-catalog.js';
+import { TurnTracker, latestBoundary, readNew, type TurnBoundary } from './turn-boundary.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { homedir } from 'node:os';
@@ -52,7 +53,6 @@ const MEDIA_BLOCK_MIN = 90;      // media actions refused
 let lastSessionMtime = 0;
 let lastSessionSize = 0; // Track file size to distinguish real work from metadata updates
 let lastMtimeChangeAt = 0; // timestamp when mtime last changed
-const FILE_IDLE_TIMEOUT_MS = 15000; // 15s no mtime change → idle
 const FILE_POLL_INTERVAL_MS = 3000; // poll every 3s (always on)
 const MIN_SIZE_CHANGE_BYTES = 500; // minimum size change to consider as "real work"
 
@@ -220,14 +220,54 @@ async function readLatestSessionFile(): Promise<SessionFileResult> {
   }
 }
 
-// Always-on poller: reads context health from session files (does NOT trigger state changes)
-// Always-on poller: reads health from session files while WORKING.
-// Does NOT trigger state changes — that's hooks' job.
+// Turn detection from Kiro's session files, so the ghost follows Kiro without hooks.
+// Hooks (POST /state) still win: they arrive first, and the tracker then agrees.
+const turnTracker = new TurnTracker(Date.now());
+// Per file: where the next read starts and the latest boundary seen so far.
+const turnFiles = new Map<string, { offset: number; boundary: TurnBoundary | null; warned: boolean }>();
+
+function pollTurnBoundary(filePath: string, mtime: number): void {
+  if (!turnTracker.changed(filePath, mtime)) return;
+  const entry = turnFiles.get(filePath) ?? { offset: -1, boundary: null, warned: false };
+  try {
+    const { text, next } = readNew(filePath, entry.offset);
+    entry.offset = next;
+    entry.boundary = latestBoundary(text) ?? entry.boundary;
+  } catch {
+    // File went away between stat and read
+  }
+  turnFiles.set(filePath, entry);
+  const boundary = entry.boundary;
+  if (!boundary && entry.offset > 0 && !entry.warned) {
+    entry.warned = true;
+    console.warn(`⚠ No Kiro turn records found yet in ${filePath} — working/idle only from hooks and the 2-minute fallback`);
+  }
+  const next = turnTracker.next(filePath, mtime, boundary, httpServer.getState(), httpServer.getWorkingSince());
+  if (next === 'working') {
+    if (Date.now() < suppressWorkingUntil) return;
+    console.log('📂 Kiro turn started (session file) → working');
+    bridgeState = KiroState.WORKING;
+    httpServer.setState(KiroState.WORKING);
+    messageCount++;
+    httpServer.setMessageCount(messageCount);
+  } else if (next === 'idle') {
+    console.log('📂 Kiro turn ended (session file) → idle');
+    bridgeState = KiroState.IDLE;
+    httpServer.setState(KiroState.IDLE);
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  }
+}
+
+// Always-on poller: health and media from the newest session file, plus turn detection.
 let lastPolledUsage = 0;
 
 function startAlwaysOnPoller() {
   setInterval(async () => {
-    const { usage, mtime, totalSize, parsedMediaCount } = await readLatestSessionFile();
+    const { usage, mtime, totalSize, parsedMediaCount, filePath } = await readLatestSessionFile();
+    pollTurnBoundary(filePath, mtime);
 
     // Always update mtime tracking
     if (mtime > lastSessionMtime) {
@@ -402,6 +442,7 @@ httpServer.onStruct(() => {
 
 httpServer.onCancel(() => {
   suppressWorkingUntil = Date.now() + CANCEL_WORKING_SUPPRESSION_MS;
+  turnTracker.onStop(Date.now());
   bridgeState = KiroState.IDLE;
   httpServer.setState(KiroState.IDLE);
 
@@ -504,7 +545,7 @@ console.log(`✅ MX Kiro Bridge ready!`);
 console.log(`   Control port: http://127.0.0.1:${BRIDGE_HTTP_PORT} (localhost only, token required)`);
 console.log(`   ACP: ${acpClient.isConnected() ? '🟢 connected' : '🟡 offline mode'}`);
 console.log(`   Sessions: ${sessionMonitor.getSessionCount()} found`);
-console.log(`   📂 File-based state detection: ON (poll every ${FILE_POLL_INTERVAL_MS / 1000}s, idle after ${FILE_IDLE_TIMEOUT_MS / 1000}s)`);
+console.log(`   📂 Kiro turn detection from session files: ON (poll every ${FILE_POLL_INTERVAL_MS / 1000}s; hooks take priority)`);
 console.log('');
 if (acpClient.isConnected()) {
   console.log('   🎮 Ready — button presses will reach Kiro!');

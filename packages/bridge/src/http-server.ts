@@ -116,12 +116,23 @@ export class HttpServer {
     if (state === 'working') {
       this.lastWorkingTime = Date.now();
     }
+    if (state === 'working' && prev !== 'working') {
+      this.workingSince = Date.now();
+    }
     if (prev !== state) {
       console.log(`⚡ setState: ${prev} → ${state} (caller: ${new Error().stack?.split('\n')[2]?.trim()})`);
     }
   }
 
   private lastWorkingTime: number = 0;
+  private workingSince: number = 0;
+  getState(): string {
+    return this.currentState;
+  }
+  /** When the current working period began (ms). */
+  getWorkingSince(): number {
+    return this.workingSince;
+  }
 
   // First arg is the real context-window usage percentage (0-100), not a
   // message count. Kept the historical param position but stored correctly.
