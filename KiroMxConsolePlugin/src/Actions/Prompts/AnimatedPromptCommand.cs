@@ -46,7 +46,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                     var tileData = animation.GetTileData(this._tileIndex);
                     if (tileData != null)
                     {
-                        return BitmapImage.FromArray(tileData);
+                        return TileLabelRenderer.Render(tileData, this.GetCommandDisplayName(actionParameter, imageSize), imageSize);
                     }
                 }
             }
