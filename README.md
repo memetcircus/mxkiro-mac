@@ -311,6 +311,7 @@ face that is broken or out of date.
 | Issue | Solution |
 |-------|----------|
 | Permission prompts name Logi Options+ | The Bridge runs inside Logi Plugin Service, so its Accessibility and Screen Recording permissions are granted to **Logi Options+ / LogiPluginService**. Screen Record produces no frames until Screen Recording is enabled there. |
+| Keys show **Bridge failed / Press to retry** | The plugin's Bridge could not start or stopped. Logi Options+ shows the reason next to the plugin. Press any Kirocan key to try again (at most once every 5 s). The plugin log has the details: `grep -E "Failed to start bridge|Own bridge" ~/Library/Application\ Support/Logi/LogiPluginService/Logs/plugin_logs/KiroMxConsole.log`. Before 1.8 the Bridge ran on Apple Silicon Macs only; 1.8 runs on Intel too |
 | Bridge not responding | Check: `curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:9848/health`. If offline, restart Logi (the plugin auto-spawns the Bridge on load): `pkill -f LogiPluginService; sleep 4; open -a logioptionsplus` |
 | Plugin not loading | Restart Logi: `pkill -f LogiPluginService; sleep 4; open -a logioptionsplus` |
 | Non-ASCII characters garbled | Known Kiro/Electron clipboard bug when copying FROM Kiro chat. Non-English characters (ö, ü, ñ, é, etc.) get corrupted. Works fine when copying from other apps (browser, Notes, VS Code). |
