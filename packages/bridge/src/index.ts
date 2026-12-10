@@ -250,6 +250,9 @@ function pollTurnBoundary(filePath: string, mtime: number): void {
     httpServer.setState(KiroState.WORKING);
     messageCount++;
     httpServer.setMessageCount(messageCount);
+    // The turn's pause may never come (Kiro quit mid-turn, an older Kiro build without
+    // pause records, another session's file became newest): same 2-minute fallback.
+    armIdleFallback();
   } else if (next === 'idle') {
     console.log('📂 Kiro turn ended (session file) → idle');
     bridgeState = KiroState.IDLE;
@@ -341,11 +344,30 @@ httpServer.onStateChange((state) => {
     clearTimeout(idleTimer);
     idleTimer = null;
   }
+  // Hooks win per turn: a turn_start of the turn the hook just ended, read from the
+  // session file one poll later, must not restart the ghost.
+  if (state === KiroState.IDLE) {
+    turnTracker.onStop(Date.now());
+  }
 
 });
 
-// Auto-idle timer — fallback if hook doesn't fire
+// Auto-idle timer — fallback if neither a hook nor the session file ends the turn
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** (Re)arms the 2-minute fallback for the working period that is current now. */
+function armIdleFallback(): void {
+  if (idleTimer) clearTimeout(idleTimer);
+  const armedFor = httpServer.getWorkingSince();
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    // Only for the working period it was armed for, never a newer one.
+    if (httpServer.getState() !== KiroState.WORKING || httpServer.getWorkingSince() !== armedFor) return;
+    bridgeState = KiroState.IDLE;
+    httpServer.setState('idle');
+    console.log('⏱️ Auto-idle fallback (2min)');
+  }, 120000);
+}
 
 httpServer.onPrompt((text, id) => {
   console.log('💬 Sending prompt to Kiro IDE:', text);
@@ -358,12 +380,8 @@ httpServer.onPrompt((text, id) => {
     void shortcuts.sendToKiroChat(text);
   }
 
-  // Reset any existing timer, set long fallback (2 min) in case hook never fires
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    httpServer.setState('idle');
-    console.log('⏱️ Auto-idle fallback (2min)');
-  }, 120000);
+  // Long fallback (2 min) in case neither a hook nor the session file ends the turn
+  armIdleFallback();
 });
 
 httpServer.onSessionReset(() => {

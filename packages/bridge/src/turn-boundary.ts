@@ -71,7 +71,7 @@ export function readNew(filePath: string, from: number): { text: string; next: n
  * Turns successive polls of the newest session file into working/idle changes.
  * - Only a file modified since the previous poll, and after the Bridge started, counts.
  * - A turn_start sets working once per turn, never for a turn that began before the
- *   Bridge started or before the last Stop.
+ *   Bridge started, before the last Stop or before the last hook idle.
  * - A pause newer than the current working period sets idle, whatever its status,
  *   so a button prompt's ghost stops when Kiro's answer ends.
  */
@@ -83,8 +83,9 @@ export class TurnTracker {
 
   constructor(private readonly startedAt: number) {}
 
+  /** Stop pressed or a hook reported idle: turns that started before now never set working. */
   onStop(now: number): void {
-    this.stoppedAt = now;
+    this.stoppedAt = Math.max(this.stoppedAt, now);
   }
 
   /** True when the file is worth reading: modified since the last poll and after start. */
