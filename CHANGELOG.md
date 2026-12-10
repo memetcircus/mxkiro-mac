@@ -38,7 +38,7 @@
 
 - `scripts/build-release.sh` fails when a packaged sprite set is missing or incomplete (270 tiles per set), when the Christmas art in `assets/christmas/` is missing, or when the Christmas tiles were generated with the placeholder hat or from an older version of the art. Christmas key faces (`assets/christmas/keys/<ActionClassName>.png`) are optional: the build lists which actions have one and fails only on a face that broke the generator's checks or is out of date. Faces ship downscaled to the 116×116 key size, not at source size.
 - `SKIP_PLUGIN_LINK=1 ./scripts/build-release.sh` (or `dotnet build -p:SkipPluginLink=true`) builds without writing the development `.link` file or reloading the installed plugin.
-- Package size: 55.1 MB (55,092,786 bytes): the universal Bridge (133 MB uncompressed, x86_64 + arm64), the six sprite sets and all 28 key faces (595 KB together, about 21 KB each at 116×116). 1.7.1 was 24.1 MB.
+- Package size: 55.1 MB (55,093,272 bytes): the universal Bridge (133 MB uncompressed, x86_64 + arm64), the six sprite sets and all 28 key faces (595 KB together, about 21 KB each at 116×116). 1.7.1 was 24.1 MB.
 
 The v1.7 hardening is unchanged: loopback-only control port, per-launch token, Origin/Host rejection, POST-only actions, prompt ids only, no WebSocket server, one-time iPhone upload link, and the consented replacement of a 1.6 Bridge.
 

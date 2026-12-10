@@ -85,10 +85,10 @@ to 10 s for the job to go away before it moves the plist. The second run (U3) pa
 change in 1.8 is the removal of the `defaults write com.apple.screencapture show-thumbnail` call; the control
 port code is unchanged. Results are filled in by the art and hardware runs.
 
-Hardware-run package (universal Bridge, start-failure state): `Kirocan-for-Mac.lplug4` 1.8, 55,092,786 bytes, SHA-256
-`ed76f5715facda7bb39ab42f250d991ae51386bcce27c2d385bd160c72e84816`; six sprite sets of 270 tiles, 28 key faces,
-`metadata/DefaultIconTemplate.ict`. Packaged Bridge `bin/mxkiro-bridge` universal (x86_64 arm64), SHA-256
-`cf86c5a6037b4b9963de8ca9f8f442b020af9eaa16dd88e35ba8736e28478773`. Earlier 1.8 builds: the art-run package
+Hardware-run package (universal Bridge, start-failure state): `Kirocan-for-Mac.lplug4` 1.8, 55,093,272 bytes, SHA-256
+`fae3a9748649d1b84dd79b6add707be6be66225e3c69389b55e6aa12f3132962`; six sprite sets of 270 tiles, 28 key faces,
+`metadata/DefaultIconTemplate.ict`. Packaged Bridge `bin/mxkiro-bridge` universal (x86_64 baseline, arm64), SHA-256
+`b5a9eb7d4e478087979c40b8e7730ae6592435ef14b879d0355c4b0944c120fd`. Earlier 1.8 builds: the art-run package
 (`fbc69ae9…1ec1`) showed a label strip on the device, see the note below the table; `e0102dcd…8efd` (arm64-only
 Bridge, `1eaa05d4…7ee3`) failed on the Intel Mac, see C11.
 
