@@ -11,6 +11,7 @@
 
 **Kirocan images fill the whole key**
 - On the MX Creative Console, Logi drew the action name in a strip under every plugin image and shrank the image to the top of the key. That split the 3x3 walking ghost into separate tiles with labels between them. 1.8 ships a plugin icon template (`metadata/DefaultIconTemplate.ict`) that puts the plugin's image on the whole key and hides the text. The image stays Kirocan's live image, so the ghost walks and the faces change with the date. Keys without an image keep their usual label, and the action names in Options+ are unchanged.
+- While the ghost walks, each key on pages 1 and 3 shows its label faintly over the ghost (white at 45 % with a soft outline), so Stop and the other keys can still be found. The idle Christmas faces get no extra text.
 - Don't edit Kirocan key icons in Options+ "Edit icon", not even with **Reset icon to default**: Options+ stores a frozen copy that replaces the live image, so the ghost stops walking on that key. See README "Known Limitations" for how to undo it.
 
 ### New
