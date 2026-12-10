@@ -138,8 +138,9 @@ namespace Loupedeck.KiroMxConsolePlugin
                     this._bridgeOutputTail.Clear();
                 }
                 var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-                process.OutputDataReceived += (_, e) => this.KeepBridgeOutput(e.Data);
-                process.ErrorDataReceived += (_, e) => this.KeepBridgeOutput(e.Data);
+                // stdout is drained but never kept: it holds normal progress messages.
+                process.OutputDataReceived += (_, _) => { };
+                process.ErrorDataReceived += (_, e) => this.KeepBridgeError(e.Data);
                 process.Exited += (_, _) => this.OnBridgeProcessExited(process);
                 // Set before Start, so an exit right after start is still recognised as ours.
                 this._bridgeProcess = process;
@@ -167,7 +168,11 @@ namespace Loupedeck.KiroMxConsolePlugin
             }
         }
 
-        private void KeepBridgeOutput(String line)
+        /// <summary>
+        /// Keeps the Bridge's last stderr lines. Only lines starting with "error" are ever
+        /// used as a reason: the Bridge also writes warnings to stderr.
+        /// </summary>
+        private void KeepBridgeError(String line)
         {
             if (String.IsNullOrWhiteSpace(line))
             {
@@ -199,18 +204,18 @@ namespace Loupedeck.KiroMxConsolePlugin
             {
                 code = -1;
             }
-            String last;
+            String error;
             lock (this._bridgeOutputLock)
             {
-                last = this._bridgeOutputTail.LastOrDefault(l => l.StartsWith("error:", StringComparison.OrdinalIgnoreCase))
-                    ?? this._bridgeOutputTail.LastOrDefault();
+                error = this._bridgeOutputTail.LastOrDefault(l => l.StartsWith("error", StringComparison.OrdinalIgnoreCase));
             }
-            var reason = $"the bridge stopped, exit code {code}";
-            if (!String.IsNullOrEmpty(last))
+            // .NET reports a process killed by signal N as exit code 128 + N.
+            var detail = code > 128 && code < 160 ? $"signal {code - 128}" : $"exit code {code}";
+            if (!String.IsNullOrEmpty(error))
             {
-                reason += ": " + (last.Length > 160 ? last.Substring(0, 160) + "…" : last);
+                detail += ": " + (error.Length > 120 ? error.Substring(0, 120) + "…" : error);
             }
-            BridgeSupervisor.OnOwnBridgeExited(reason);
+            BridgeSupervisor.OnOwnBridgeExited(detail);
         }
         private void StopBridge()
         {

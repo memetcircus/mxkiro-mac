@@ -48,6 +48,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         private static String _ownBridgeExitReason;
         private static DateTime _lastStartAttemptUtc = DateTime.MinValue;
         private static DateTime _lastExitProbeUtc = DateTime.MinValue;
+        private static Boolean _stoppedAfterReady;
         private static IReadOnlyList<String> _knownBridgePaths = Array.Empty<String>();
         private static Int32 _tickCount;
         private static Int32 _tickBusy;
@@ -82,10 +83,21 @@ namespace Loupedeck.KiroMxConsolePlugin
             BridgeState.AwaitingConsent => "Old bridge\nSee dialog",
             BridgeState.Replacing => "Replacing\nold bridge",
             BridgeState.PortBusy => "Port 9848\nin use",
-            BridgeState.StartFailed => "Bridge failed\nPress to retry",
+            BridgeState.StartFailed => StoppedAfterReady ? "Bridge stopped\nPress to restart" : "Bridge failed\nPress to retry",
             BridgeState.Starting => "Starting\nbridge",
             _ => null,
         };
+
+        private static Boolean StoppedAfterReady
+        {
+            get
+            {
+                lock (Gate)
+                {
+                    return _stoppedAfterReady;
+                }
+            }
+        }
 
         private static Boolean IsBlockedIdle(BridgeState state) =>
             state == BridgeState.OldBridgeDetected ||
@@ -171,11 +183,33 @@ namespace Loupedeck.KiroMxConsolePlugin
             PluginStatus.Error,
             $"Port 9848 is used by another program ({owner}). Kirocan starts its bridge as soon as the port is free.");
 
-        private static void SetStartFailed(String reason) => Transition(
-            BridgeState.StartFailed,
-            PluginStatus.Error,
-            $"The Kirocan bridge could not start ({reason}). Press any Kirocan key to try again.",
-            TroubleshootingUrl);
+        /// <summary>The Bridge never got to Ready: spawn failed, or it exited before Ready.</summary>
+        private static void SetStartFailed(String reason)
+        {
+            lock (Gate)
+            {
+                _stoppedAfterReady = false;
+            }
+            Transition(
+                BridgeState.StartFailed,
+                PluginStatus.Error,
+                $"The Kirocan bridge could not start ({reason}). Press any Kirocan key to try again.",
+                TroubleshootingUrl);
+        }
+
+        /// <summary>The Bridge was Ready and then exited without being stopped.</summary>
+        private static void SetStoppedUnexpectedly(String reason)
+        {
+            lock (Gate)
+            {
+                _stoppedAfterReady = true;
+            }
+            Transition(
+                BridgeState.StartFailed,
+                PluginStatus.Error,
+                $"The Kirocan bridge stopped unexpectedly ({reason}). Press any Kirocan key to restart it.",
+                TroubleshootingUrl);
+        }
 
         /// <summary>
         /// Starts the plugin's own Bridge. Used at load, whenever the port becomes free and
@@ -229,7 +263,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             }
             if (exitReason != null)
             {
-                SetStartFailed(exitReason);
+                SetStoppedUnexpectedly(exitReason);
             }
         }
 
@@ -272,10 +306,12 @@ namespace Loupedeck.KiroMxConsolePlugin
                 _ownBridgeExitReason = reason;
                 wasReady = _state == BridgeState.Ready;
             }
-            PluginLog.Warning($"Own bridge exited: {reason}");
+            PluginLog.Warning(wasReady
+                ? $"Own bridge stopped unexpectedly: {reason}"
+                : $"Own bridge exited before it was ready: {reason}");
             if (wasReady)
             {
-                SetStartFailed(reason);
+                SetStoppedUnexpectedly(reason);
             }
             // Another program holds the port now (for example a 1.6 launch agent that won
             // it at login): classify it once through the probe. Nothing listening means
