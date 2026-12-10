@@ -159,10 +159,32 @@ if ! node -e '
 fi
 
 # ─── Step 1: Compile Bridge binary ───
-echo "🔨 Compiling Bridge binary with bun..."
+# One universal binary (x86_64 + arm64), so the Bridge runs on Intel and Apple Silicon
+# Macs; macOS picks the native slice. bun keeps the bundled JS in a __BUN section of
+# each Mach-O, so lipo carries it over unchanged. Each slice is ad-hoc signed first:
+# bun's own signature does not verify after compiling.
+echo "🔨 Compiling Bridge binary with bun (x86_64 + arm64)..."
 cd "$BRIDGE_DIR"
-"$BUN" build --compile src/index.ts --outfile "$PLUGIN_DIR/bin/mxkiro-bridge"
-echo "   ✅ Bridge binary: $(ls -lh "$PLUGIN_DIR/bin/mxkiro-bridge" | awk '{print $5}')"
+BRIDGE_SLICES="$(mktemp -d)"
+for target in x64 arm64; do
+  "$BUN" build --compile --target="bun-darwin-$target" src/index.ts --outfile "$BRIDGE_SLICES/mxkiro-bridge-$target"
+  codesign --force --sign - "$BRIDGE_SLICES/mxkiro-bridge-$target"
+done
+lipo -create "$BRIDGE_SLICES/mxkiro-bridge-x64" "$BRIDGE_SLICES/mxkiro-bridge-arm64" \
+  -output "$PLUGIN_DIR/bin/mxkiro-bridge"
+rm -rf "$BRIDGE_SLICES"
+bridge_archs="$(lipo -archs "$PLUGIN_DIR/bin/mxkiro-bridge")"
+for arch in x86_64 arm64; do
+  if [[ " $bridge_archs " != *" $arch "* ]]; then
+    echo "❌ Bridge binary lacks $arch (has: $bridge_archs)"
+    exit 1
+  fi
+  if ! codesign --verify --arch "$arch" "$PLUGIN_DIR/bin/mxkiro-bridge"; then
+    echo "❌ Bridge binary $arch slice signature does not verify"
+    exit 1
+  fi
+done
+echo "   ✅ Bridge binary: $(ls -lh "$PLUGIN_DIR/bin/mxkiro-bridge" | awk '{print $5}'), universal ($bridge_archs)"
 
 # ─── Step 2: Build C# plugin (Release) ───
 echo "🔨 Building C# plugin (Release)..."
@@ -182,7 +204,11 @@ if [ ! -f "$PLUGIN_DIR/bin/Release/bin/mxkiro-bridge" ]; then
   echo "❌ mxkiro-bridge not found in Release output"
   exit 1
 fi
-echo "   ✅ mxkiro-bridge present"
+if [ "$(lipo -archs "$PLUGIN_DIR/bin/Release/bin/mxkiro-bridge")" != "$bridge_archs" ]; then
+  echo "❌ mxkiro-bridge in Release output is not the universal binary ($(lipo -archs "$PLUGIN_DIR/bin/Release/bin/mxkiro-bridge"))"
+  exit 1
+fi
+echo "   ✅ mxkiro-bridge present ($bridge_archs)"
 
 for set in $SPRITE_SETS; do
   count=$(find "$PLUGIN_DIR/bin/Release/sprites/tiles/$set" -maxdepth 1 -type f -name 'frame-*.png' 2>/dev/null | wc -l | tr -d ' ')
@@ -206,6 +232,15 @@ logiplugintool pack "$PLUGIN_DIR/bin/Release/" "$OUTPUT"
 # ─── Step 5: Verify package ───
 echo "🔍 Verifying package..."
 logiplugintool verify "$OUTPUT"
+PACKED_BRIDGE="$(mktemp -d)"
+unzip -q -o "$OUTPUT" bin/mxkiro-bridge -d "$PACKED_BRIDGE"
+packed_archs="$(lipo -archs "$PACKED_BRIDGE/bin/mxkiro-bridge")"
+rm -rf "$PACKED_BRIDGE"
+if [ "$packed_archs" != "$bridge_archs" ]; then
+  echo "❌ Packaged bin/mxkiro-bridge is not universal (has: $packed_archs)"
+  exit 1
+fi
+echo "   ✅ Packaged Bridge: $packed_archs"
 echo "   Sprite tiles in package:"
 unzip -l "$OUTPUT" | awk '{print $4}' | grep '^sprites/tiles/.*\.png$' | cut -d/ -f3 | sort | uniq -c | sed 's/^/     /'
 echo "   Christmas key faces in package:"
