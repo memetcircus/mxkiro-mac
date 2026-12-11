@@ -85,8 +85,8 @@ to 10 s for the job to go away before it moves the plist. The second run (U3) pa
 change in 1.8 is the removal of the `defaults write com.apple.screencapture show-thumbnail` call; the control
 port code is unchanged. Results are filled in by the art and hardware runs.
 
-Hardware-run package (co-bind detection, turn detection, universal Bridge, start-failure state): `Kirocan-for-Mac.lplug4` 1.8, 55,099,981 bytes, SHA-256
-`5a4ccbb11858c978971b077d828ab6187618cb31432d5501c86e7bce1b7918da`; six sprite sets of 270 tiles, 28 key faces,
+Hardware-run package (co-bind detection, turn detection, universal Bridge, start-failure state): `Kirocan-for-Mac.lplug4` 1.8, 55,100,106 bytes, SHA-256
+`7956b141d3509690405248a64557b1467bb3bc9231d1557991424bbc5c127157`; six sprite sets of 270 tiles, 28 key faces,
 `metadata/DefaultIconTemplate.ict`. Packaged Bridge `bin/mxkiro-bridge` universal (x86_64 baseline, arm64), SHA-256
 `29c4c97db426aaa5e362b375171a5114310424b8a465ae3b5e81b464f2317a12`. Earlier 1.8 builds: the art-run package
 (`fbc69ae9…1ec1`) showed a label strip on the device, see the note below the table; `e0102dcd…8efd` (arm64-only
