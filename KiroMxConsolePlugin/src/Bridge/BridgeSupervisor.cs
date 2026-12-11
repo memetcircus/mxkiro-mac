@@ -130,6 +130,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             _readyTickCount = 0;
             _knownBridgePaths = knownBridgePaths;
             _shutdown = false;
+            ConsentDialog.Reset();
             _lastExitProbeUtc = DateTime.MinValue;
             lock (Gate)
             {
@@ -182,8 +183,8 @@ namespace Loupedeck.KiroMxConsolePlugin
             Transition(BridgeState.Ready, PluginStatus.Normal, null);
         }
 
-        /// <summary>Only when the old Bridge next to ours was seen on a non-loopback address.</summary>
-        private static String ExposureNote => _coexisting && _exposed ? " It can be reached from your network without a password." : "";
+        /// <summary>Only when the old Bridge was seen on a non-loopback address (either start order).</summary>
+        private static String ExposureNote => _exposed ? " It can be reached from your network without a password." : "";
 
         private static void SetOldBridgeDetected() => Transition(
             BridgeState.OldBridgeDetected,
@@ -432,6 +433,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                 var finding = LegacyBridge.Find(_knownBridgePaths);
                 if (finding.IsOurs)
                 {
+                    _exposed = finding.NetworkExposed;
                     SetOldBridgeDetected();
                     return;
                 }

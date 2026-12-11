@@ -366,6 +366,10 @@ namespace Loupedeck.KiroMxConsolePlugin
             String unknown = null;
 
             var nonLoopback = new HashSet<Int32>();
+            if (!coexisting)
+            {
+                ShapedListeners(null, out nonLoopback); // addresses only, for NetworkExposed
+            }
             foreach (var pid in coexisting ? ShapedListeners(ownPid, out nonLoopback) : ListenerPids())
             {
                 var kind = Classify(pid, knownBridgePaths, out var where);
@@ -401,7 +405,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                 Agent = agent,
                 Processes = processes,
                 UnknownDescription = unknown,
-                NetworkExposed = coexisting && processes.Any(p => nonLoopback.Contains(p.Pid)),
+                NetworkExposed = processes.Any(p => p.Kind != LegacyKind.Unknown && nonLoopback.Contains(p.Pid)),
             };
         }
 

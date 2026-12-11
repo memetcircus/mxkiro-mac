@@ -22,6 +22,7 @@ namespace Loupedeck.KiroMxConsolePlugin
 
     internal static class ConsentDialog
     {
+        private static volatile Boolean _cancelled;
         public const String ReplaceButton = "Replace Old Bridge";
         private const String NotNowButton = "Not Now";
 
@@ -171,7 +172,10 @@ namespace Loupedeck.KiroMxConsolePlugin
                     startInfo.ArgumentList.Add(line);
                 }
                 startInfo.ArgumentList.Add(message);
-
+                if (_cancelled)
+                {
+                    return ConsentAnswer.NoAnswer; // plugin unloaded during the permission check (review S2)
+                }
                 using var process = Process.Start(startInfo);
                 lock (Gate)
                 {
@@ -225,8 +229,12 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// <summary>
         /// Closes a dialog that is still open (used on plugin unload).
         /// </summary>
+        /// <summary>Called from Initialize (plugin load).</summary>
+        public static void Reset() => _cancelled = false;
+
         public static void Cancel()
         {
+            _cancelled = true;
             lock (Gate)
             {
                 try
