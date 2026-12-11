@@ -49,6 +49,8 @@ namespace Loupedeck.KiroMxConsolePlugin
         public IReadOnlyList<LegacyProcess> Processes { get; init; }
         /// <summary>Set when a listener on 9848 is not ours: "&lt;exe name&gt;, PID n".</summary>
         public String UnknownDescription { get; init; }
+        /// <summary>True when a matched old Bridge listens on an address other than loopback.</summary>
+        public Boolean NetworkExposed { get; init; }
     }
 
     /// <summary>
@@ -140,8 +142,13 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// 127.0.0.1:9848 only, so an adopted 1.7+ Bridge (also a dev one) never matches.
         /// A 1.6 Bridge binds *:9848, so it can share the port with ours on 127.0.0.1.
         /// </summary>
-        public static IReadOnlyList<Int32> LegacyShapedListenerPids(Int32? ownPid)
+        public static IReadOnlyList<Int32> LegacyShapedListenerPids(Int32? ownPid) => ShapedListeners(ownPid, out _);
+
+        /// <summary>Same as LegacyShapedListenerPids; also returns the PIDs that listen on a
+        /// non-loopback address (anything but 127.0.0.1, [::1] or localhost).</summary>
+        public static IReadOnlyList<Int32> ShapedListeners(Int32? ownPid, out HashSet<Int32> nonLoopback)
         {
+            nonLoopback = new HashSet<Int32>();
             var (_, output) = RunTool(Lsof, new[] { "-nP", $"-iTCP:{ControlPort}", $"-iTCP:{LegacyWsPort}", "-sTCP:LISTEN", "-Fpn" }, 5000);
             var result = new List<Int32>();
             var pid = 0;
@@ -164,6 +171,11 @@ namespace Loupedeck.KiroMxConsolePlugin
                 }
                 var host = name.Substring(0, colon);
                 var port = name.Substring(colon + 1);
+                if ((port == LegacyWsPort.ToString() || port == ControlPort.ToString()) &&
+                    host != "127.0.0.1" && host != "[::1]" && host != "localhost")
+                {
+                    nonLoopback.Add(pid);
+                }
                 if (port == LegacyWsPort.ToString() || (port == ControlPort.ToString() && host != "127.0.0.1"))
                 {
                     result.Add(pid);
@@ -353,7 +365,8 @@ namespace Loupedeck.KiroMxConsolePlugin
             var processes = new List<LegacyProcess>();
             String unknown = null;
 
-            foreach (var pid in coexisting ? LegacyShapedListenerPids(ownPid) : ListenerPids())
+            var nonLoopback = new HashSet<Int32>();
+            foreach (var pid in coexisting ? ShapedListeners(ownPid, out nonLoopback) : ListenerPids())
             {
                 var kind = Classify(pid, knownBridgePaths, out var where);
                 if (kind == LegacyKind.Unknown)
@@ -388,6 +401,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                 Agent = agent,
                 Processes = processes,
                 UnknownDescription = unknown,
+                NetworkExposed = coexisting && processes.Any(p => nonLoopback.Contains(p.Pid)),
             };
         }
 

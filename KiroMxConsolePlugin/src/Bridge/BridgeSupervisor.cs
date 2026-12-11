@@ -59,6 +59,8 @@ namespace Loupedeck.KiroMxConsolePlugin
         private static readonly TimeSpan PressCheckInterval = TimeSpan.FromSeconds(5);
         /// <summary>True when the old Bridge was found next to a running Kirocan Bridge.</summary>
         private static volatile Boolean _coexisting;
+        /// <summary>The old Bridge next to ours was seen on a non-loopback address.</summary>
+        private static volatile Boolean _exposed;
         private static volatile Boolean _shutdown;
 
         /// <summary>
@@ -124,6 +126,7 @@ namespace Loupedeck.KiroMxConsolePlugin
             _reprobe = reprobe;
             _ownBridgePid = ownBridgePid;
             _coexisting = false;
+            _exposed = false;
             _readyTickCount = 0;
             _knownBridgePaths = knownBridgePaths;
             _shutdown = false;
@@ -175,11 +178,12 @@ namespace Loupedeck.KiroMxConsolePlugin
         private static void SetReady()
         {
             _coexisting = false;
+            _exposed = false;
             Transition(BridgeState.Ready, PluginStatus.Normal, null);
         }
 
-        /// <summary>Next to our own Bridge the old one listens on all addresses (review S1).</summary>
-        private static String ExposureNote => _coexisting ? " It can be reached from your network without a password." : "";
+        /// <summary>Only when the old Bridge next to ours was seen on a non-loopback address.</summary>
+        private static String ExposureNote => _coexisting && _exposed ? " It can be reached from your network without a password." : "";
 
         private static void SetOldBridgeDetected() => Transition(
             BridgeState.OldBridgeDetected,
@@ -198,7 +202,8 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         private static void SetPortBusy(String owner)
         {
-            _coexisting = false; // review S2: no coexisting re-probe loop against a foreign program
+            _coexisting = false;
+            _exposed = false; // review S2: no coexisting re-probe loop against a foreign program
             SetPortBusyStatus(owner);
         }
 
@@ -211,6 +216,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         private static void SetStartFailed(String reason)
         {
             _coexisting = false;
+            _exposed = false;
             lock (Gate)
             {
                 _stoppedAfterReady = false;
@@ -226,6 +232,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         private static void SetStoppedUnexpectedly(String reason)
         {
             _coexisting = false;
+            _exposed = false;
             lock (Gate)
             {
                 _stoppedAfterReady = true;
@@ -533,6 +540,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                         return;
                     }
                     _coexisting = true;
+                    _exposed = finding.NetworkExposed;
                 }
                 PluginLog.Warning("A Kirocan 1.6 bridge is listening next to this one; requests are blocked until it is replaced");
                 SetOldBridgeDetected();
