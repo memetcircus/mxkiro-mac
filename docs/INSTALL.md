@@ -30,13 +30,13 @@ Install 1.7.1 over 1.6 as usual. You do not need a terminal.
 
 A 1.6 or older Bridge has no token, listens on every network interface and may still hold port 9848. 1.7.1 detects it and never sends it a request. Until it is replaced:
 
-- Every Kirocan key shows **Old bridge / Press to fix**.
+- Every Kirocan key is blocked. While the plugin reports this error, Logi Plugin Service usually draws its own orange warning triangle on the Kirocan keys instead of Kirocan's **Old bridge / Press to fix** face.
 - Logi Options+ shows a plugin error for Kirocan with a **How to fix** link to this section.
 
 Press any Kirocan key. A **Kirocan** dialog asks to replace the old bridge and lists the process (PID and folder) and the login item it will turn off.
 
 - **Replace Old Bridge**: Kirocan stops only its own launch agent `com.mxkiro.bridge` and its own old Bridge process, then starts the 1.7.1 Bridge on `127.0.0.1:9848`. The keys return to normal within about 10 seconds, with no plugin reload.
-- **Not Now** (or closing the dialog, or 2 minutes without an answer): nothing is touched. The keys stay on **Old bridge / Press to fix** and Kirocan does not ask again until you press a key.
+- **Not Now** (or closing the dialog, or 2 minutes without an answer): nothing is touched. The keys stay blocked and Kirocan does not ask again until you press a key.
 
 If the old Bridge stops by itself (for example you quit it), Kirocan notices within 2 seconds and starts its own Bridge.
 
