@@ -24,3 +24,9 @@ scripts/verify-season/bin/
 scripts/verify-season/obj/
 # Workflow run artifacts (plans, reviews, reports) stay local
 .agents/
+
+# Christmas art sources (large originals, kept locally; packaged faces are committed)
+assets/christmas/keys-originals/
+assets/christmas/keys-originals-v2/
+assets/christmas/keys-previous-v1/
+assets/ghost_icon_*_christmas.jpeg
