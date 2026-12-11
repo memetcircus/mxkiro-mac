@@ -6,7 +6,7 @@
 
 **A 1.6 Bridge that starts after Kirocan is found**
 - 1.7.1 looked for an old 1.6 Bridge only when the plugin loaded, and only by asking `127.0.0.1:9848`. If Logi Plugin Service started first (for example at login) and the 1.6 login item second, the 1.6 Bridge bound `*:9848` and `*:9847` next to Kirocan's own Bridge on `127.0.0.1`. It answered the network without a token while the keys looked normal.
-- 1.8 also checks 5 s after start, every 30 s and on key presses, on every address of ports 9848 and 9847, and for a 1.6 login item `com.mxkiro.bridge`, and identifies the process exactly as before (never by name pattern). A 1.6 Bridge found there shows **Old bridge / Press to fix** with the same consent dialog. After **Replace Old Bridge**, only the old Bridge and its login item are stopped; Kirocan's own Bridge keeps running.
+- 1.8 also checks 5 s after start, every 30 s and on key presses, on every address of ports 9848 and 9847, and for a 1.6 login item `com.mxkiro.bridge`, and identifies the process exactly as before (never by name pattern). A 1.6 Bridge found there shows **Old bridge / Press to fix** with the same consent dialog. After **Replace Old Bridge**, only the old Bridge and its login item are stopped; Kirocan's own Bridge keeps running. The **Replace Old Bridge** dialog now comes to the front over other windows, and a dialog that closes unanswered after 2 minutes is no longer treated as **Not Now**: the next key press asks again.
 
 **Kirocan now works on Intel Macs**
 - From v1.3 (the first release with the embedded Bridge) through 1.7.1, `bin/mxkiro-bridge` was built for Apple Silicon (arm64) only. On Intel Macs it never started (`Bad CPU type in executable`), so no key did anything.
@@ -45,7 +45,7 @@
 
 - `scripts/build-release.sh` fails when a packaged sprite set is missing or incomplete (270 tiles per set), when the Christmas art in `assets/christmas/` is missing, or when the Christmas tiles were generated with the placeholder hat or from an older version of the art. Christmas key faces (`assets/christmas/keys/<ActionClassName>.png`) are optional: the build lists which actions have one and fails only on a face that broke the generator's checks or is out of date. Faces ship downscaled to the 116×116 key size, not at source size.
 - `SKIP_PLUGIN_LINK=1 ./scripts/build-release.sh` (or `dotnet build -p:SkipPluginLink=true`) builds without writing the development `.link` file or reloading the installed plugin.
-- Package size: 55.1 MB (55,098,078 bytes): the universal Bridge (133 MB uncompressed, x86_64 + arm64), the six sprite sets and all 28 key faces (595 KB together, about 21 KB each at 116×116). 1.7.1 was 24.1 MB.
+- Package size: 55.1 MB (55,098,662 bytes): the universal Bridge (133 MB uncompressed, x86_64 + arm64), the six sprite sets and all 28 key faces (595 KB together, about 21 KB each at 116×116). 1.7.1 was 24.1 MB.
 
 The v1.7 hardening is unchanged: loopback-only control port, per-launch token, Origin/Host rejection, POST-only actions, prompt ids only, no WebSocket server, one-time iPhone upload link, and the consented replacement of a 1.6 Bridge.
 
