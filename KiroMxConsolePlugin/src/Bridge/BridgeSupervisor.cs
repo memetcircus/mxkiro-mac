@@ -178,22 +178,31 @@ namespace Loupedeck.KiroMxConsolePlugin
             Transition(BridgeState.Ready, PluginStatus.Normal, null);
         }
 
+        /// <summary>Next to our own Bridge the old one listens on all addresses (review S1).</summary>
+        private static String ExposureNote => _coexisting ? " It can be reached from your network without a password." : "";
+
         private static void SetOldBridgeDetected() => Transition(
             BridgeState.OldBridgeDetected,
             PluginStatus.Error,
-            "An old Kirocan bridge (1.6 or earlier) is blocking this version. Press any Kirocan key to replace it.");
+            "An old Kirocan bridge (1.6 or earlier) is blocking this version." + ExposureNote + " Press any Kirocan key to replace it.");
 
         private static void SetDeclined() => Transition(
             BridgeState.Declined,
             PluginStatus.Error,
-            "Kirocan is blocked: the old bridge (1.6 or earlier) was kept. Press any Kirocan key to replace it.");
+            "Kirocan is blocked: the old bridge (1.6 or earlier) was kept." + ExposureNote + " Press any Kirocan key to replace it.");
 
         private static void SetReplaceFailed(String reason) => Transition(
             BridgeState.ReplaceFailed,
             PluginStatus.Error,
             $"Could not replace the old bridge: {reason}. Press any Kirocan key to try again.");
 
-        private static void SetPortBusy(String owner) => Transition(
+        private static void SetPortBusy(String owner)
+        {
+            _coexisting = false; // review S2: no coexisting re-probe loop against a foreign program
+            SetPortBusyStatus(owner);
+        }
+
+        private static void SetPortBusyStatus(String owner) => Transition(
             BridgeState.PortBusy,
             PluginStatus.Error,
             $"Port 9848 is used by another program ({owner}). Kirocan starts its bridge as soon as the port is free.");
@@ -201,6 +210,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// <summary>The Bridge never got to Ready: spawn failed, or it exited before Ready.</summary>
         private static void SetStartFailed(String reason)
         {
+            _coexisting = false;
             lock (Gate)
             {
                 _stoppedAfterReady = false;
@@ -215,6 +225,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// <summary>The Bridge was Ready and then exited without being stopped.</summary>
         private static void SetStoppedUnexpectedly(String reason)
         {
+            _coexisting = false;
             lock (Gate)
             {
                 _stoppedAfterReady = true;
@@ -669,9 +680,16 @@ namespace Loupedeck.KiroMxConsolePlugin
                 {
                     return;
                 }
-                if (!consent)
+                if (consent == ConsentAnswer.NotNow)
                 {
                     SetDeclined();
+                    return;
+                }
+                if (consent == ConsentAnswer.NoAnswer)
+                {
+                    // Not a decision (the dialog timed out unseen): ask again at the next press.
+                    PluginLog.Info("Replace-old-bridge dialog got no answer; the next key press asks again");
+                    SetOldBridgeDetected();
                     return;
                 }
 
@@ -741,7 +759,7 @@ namespace Loupedeck.KiroMxConsolePlugin
                 ? "the old bridge"
                 : "the old bridge (" + String.Join("; ", finding.Processes.Select(p => $"PID {p.Pid}, {p.Where}")) + ")";
             var message =
-                "An older Kirocan bridge (version 1.6 or earlier) is still running and blocks this version.\n\n" +
+                "An older Kirocan bridge (version 1.6 or earlier) is still running and blocks this version." + ExposureNote + "\n\n" +
                 $"Replace it? Kirocan will stop {processes}";
             if (finding.Agent.Matches && finding.Agent.Exists)
             {
