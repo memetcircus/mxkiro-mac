@@ -8,7 +8,8 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUN="$HOME/.bun/bin/bun"
 PLUGIN_DIR="$PROJECT_DIR/KiroMxConsolePlugin"
 BRIDGE_DIR="$PROJECT_DIR/packages/bridge"
-OUTPUT="$HOME/Desktop/Kirocan-for-Mac.lplug4"
+# KIROCAN_OUTPUT writes the package elsewhere, e.g. to keep a submitted package untouched
+OUTPUT="${KIROCAN_OUTPUT:-$HOME/Desktop/Kirocan-for-Mac.lplug4}"
 TILES_DIR="$PROJECT_DIR/assets/sprites/tiles"
 CHRISTMAS_DIR="$PROJECT_DIR/assets/christmas"
 # Sprite sets the plugin loads; each must hold 30 frames x 9 tiles = 270 PNGs

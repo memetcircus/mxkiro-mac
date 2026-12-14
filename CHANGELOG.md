@@ -1,4 +1,16 @@
 # Changelog
+## v1.8.1 — Security fixes
+Answers the Logitech Marketplace security review of 1.7.1. Nothing changes for the user: every key sends the same keystrokes as in 1.8.
+### Security
+**No shell between the Bridge and AppleScript**
+- The Bridge sent its keystrokes and dialogs by building a shell command line, `osascript -e '<script>'`. In two places (keyboard shortcuts and the Ask Kiro copy) the script went in without shell escaping, so a single quote in a shortcut would have ended the shell string and run the rest as a shell command. No route set a shortcut from outside: the Bridge only ever sends its own four built-in shortcuts (Cmd+L, Cmd+T, Cmd+I, Cmd+Shift+R).
+- 1.8.1 starts `/usr/bin/osascript` with `execFile` and the script as one argument, so no shell is involved anywhere. `pbpaste`, `sips`, `screencapture`, `ffprobe` and `ffmpeg` are started the same way, with file paths as separate arguments.
+- Shortcuts are checked against an allow-list before any process starts: modifiers `cmd`, `shift`, `ctrl`, `alt`/`opt`; keys `a`–`z`, `0`–`9`, `, . / - = [ ] ;` and the named keys `f1 f2 f5 escape return tab space` and `` ` ``. Anything else is refused and nothing runs.
+- Text that goes into an AppleScript string (prompt and snippet texts, notification texts, the shortcut key) is quoted by one function that escapes backslash, double quote, line breaks and tabs. File paths in the JavaScript-for-Automation scripts are written as JSON string literals.
+**Screenshot thumbnail setting (users of 1.7.1 or earlier)**
+- 1.7.1 and earlier switched off the macOS floating screenshot thumbnail at every Bridge start and never switched it back. 1.8 already stopped doing this, and 1.8.1 does not touch the setting either. To restore the macOS default, run `defaults delete com.apple.screencapture show-thumbnail`.
+### Build
+- `KIROCAN_OUTPUT=<path> ./scripts/build-release.sh` writes the package to another path, so a package already submitted is not overwritten.
 
 ## v1.8 — Christmas Edition
 

@@ -5,7 +5,7 @@ import { resolveToken, writeTokenFile, removeTokenFile } from './auth.js';
 import { AcpClient } from './acp-client.js';
 import { ConfigManager } from './config-manager.js';
 import { SessionMonitor } from './session-monitor.js';
-import { ShortcutExecutor } from './shortcut-executor.js';
+import { ShortcutExecutor, runOsascript } from './shortcut-executor.js';
 import { isFileScopedPrompt } from './prompt-catalog.js';
 import { TurnTracker, latestBoundary, readNew, type TurnBoundary } from './turn-boundary.js';
 import { readdir, readFile } from 'node:fs/promises';
@@ -448,7 +448,7 @@ httpServer.onStruct(() => {
 
       // 3. Press Enter to send
       await new Promise<void>((resolve) => {
-        exec(`osascript -e 'tell application "System Events" to keystroke return'`, () => resolve());
+        runOsascript('tell application "System Events" to keystroke return', {}, () => resolve());
       });
 
       console.log(`📐 Struct prompt sent to Kiro IDE`);
@@ -553,7 +553,6 @@ process.on('SIGTERM', () => {
 
 await acpClient.connect();
 
-import { exec } from 'node:child_process';
 
 // Start always-on session file poller (detects working/idle from any workspace)
 startAlwaysOnPoller();

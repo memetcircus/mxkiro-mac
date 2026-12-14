@@ -1,4 +1,4 @@
-import { exec, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { platform } from 'node:os';
 import { unlinkSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,99 @@ import {
 
 /** Bundle id of the Kiro IDE application. */
 const KIRO_BUNDLE_ID = 'dev.kiro.desktop';
+
+// Absolute paths, so no shell and no PATH lookup decides what runs.
+const OSASCRIPT = '/usr/bin/osascript';
+const PBPASTE = '/usr/bin/pbpaste';
+const SIPS = '/usr/bin/sips';
+const SCREENCAPTURE = '/usr/sbin/screencapture';
+
+type OsascriptCallback = (error: Error | null, stdout: string, stderr: string) => void;
+
+/**
+ * Run an AppleScript (or JXA) source with osascript. The script is passed as a
+ * single argv entry through execFile: no shell is involved, so nothing in the
+ * script can break out into a shell command.
+ */
+export function runOsascript(
+  script: string,
+  options: { language?: 'JavaScript'; timeout?: number } = {},
+  callback: OsascriptCallback = () => {},
+): void {
+  const args = options.language ? ['-l', options.language, '-e', script] : ['-e', script];
+  execFile(OSASCRIPT, args, { timeout: options.timeout ?? 0 }, (error, stdout, stderr) => {
+    callback(error, String(stdout), String(stderr));
+  });
+}
+
+/**
+ * Quote text as an AppleScript string literal. Backslash and double quote are
+ * escaped, and line breaks and tabs become AppleScript escapes, so the text can
+ * never end the literal and run as script.
+ */
+export function appleScriptString(text: string): string {
+  const escaped = text
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\t/g, '\\t');
+  return `"${escaped}"`;
+}
+
+/** Shortcut modifiers and the AppleScript `using` terms they map to. */
+const SHORTCUT_MODIFIERS: ReadonlyMap<string, string> = new Map([
+  ['cmd', 'command down'],
+  ['shift', 'shift down'],
+  ['ctrl', 'control down'],
+  ['alt', 'option down'],
+  ['opt', 'option down'],
+]);
+
+/** Named keys sent by key code. */
+const SHORTCUT_SPECIAL_KEYS: ReadonlyMap<string, string> = new Map([
+  ['f5', 'key code 96'],
+  ['f1', 'key code 122'],
+  ['f2', 'key code 120'],
+  ['`', 'key code 50'],
+  ['escape', 'key code 53'],
+  ['return', 'key code 36'],
+  ['tab', 'key code 48'],
+  ['space', 'key code 49'],
+]);
+
+/** Single characters a shortcut may send with `keystroke`. */
+const SHORTCUT_PLAIN_KEY = /^[a-z0-9,.\/=\-\[\];]$/;
+
+/**
+ * Turn a shortcut such as "cmd+shift+p", "f5" or "ctrl+`" into the AppleScript
+ * that sends it, or null when any part is not on the allow-list: every modifier
+ * must be known and the key must be a named key or one allowed character.
+ */
+export function buildShortcutScript(shortcut: string): string | null {
+  const parts = shortcut.toLowerCase().split('+');
+  const key = parts.pop() || '';
+
+  const appleModifiers: string[] = [];
+  for (const modifier of parts) {
+    const mapped = SHORTCUT_MODIFIERS.get(modifier);
+    if (!mapped) return null;
+    appleModifiers.push(mapped);
+  }
+
+  const special = SHORTCUT_SPECIAL_KEYS.get(key);
+  let action: string;
+  if (special) {
+    action = special;
+  } else if (SHORTCUT_PLAIN_KEY.test(key)) {
+    action = `keystroke ${appleScriptString(key)}`;
+  } else {
+    return null;
+  }
+
+  const using = appleModifiers.length > 0 ? ` using {${appleModifiers.join(', ')}}` : '';
+  return `tell application "System Events" to ${action}${using}`;
+}
 
 /** Longest path accepted into a `#[[file:...]]` reference. */
 export const MAX_FILE_REFERENCE_PATH_LENGTH = 4096;
@@ -58,11 +151,6 @@ export class ShortcutExecutor {
       return;
     }
 
-    // Escape special characters for AppleScript
-    const escaped = prompt
-      .replace(/\\/g, '\\\\')
-      .replace(/"/g, '\\"')
-      .replace(/\n/g, '\\n');
 
     // Do NOT press Cmd+L: recent Kiro versions attach the active editor file to
     // the message as context on focusContinueInput (unwanted). Activating Kiro
@@ -71,7 +159,7 @@ export class ShortcutExecutor {
 tell application "Kiro" to activate
 delay 0.3
 tell application "System Events"
-  set the clipboard to "${escaped}"
+  set the clipboard to ${appleScriptString(prompt)}
   keystroke "v" using {command down}
   delay 0.2
   keystroke return
@@ -79,7 +167,7 @@ end tell
     `.trim();
 
     return new Promise((resolve, reject) => {
-      exec(`osascript -e '${script.replace(/'/g, "'\\''")}'`, (error) => {
+      runOsascript(script, {}, (error) => {
         if (error) {
           console.error(`❌ sendToKiroChat failed:`, error.message);
           reject(error);
@@ -114,7 +202,7 @@ function run() {
     `.trim();
 
     const url = await new Promise<string>((resolve) => {
-      exec(`osascript -l JavaScript -e '${script.replace(/'/g, "'\\''")}'`, { timeout: 5000 }, (error, stdout) => {
+      runOsascript(script, { language: 'JavaScript', timeout: 5000 }, (error, stdout) => {
         if (error) {
           console.warn(`⚠️ activeKiroFilePath failed: ${error.message}`);
           resolve('');
@@ -171,7 +259,7 @@ end tell
       `.trim();
 
       await new Promise<void>((resolve, reject) => {
-        exec(`osascript -e '${script.replace(/'/g, "'\\''")}'`, (error) => {
+        runOsascript(script, {}, (error) => {
           if (error) {
             console.error(`❌ sendToKiroChatWithFile failed:`, error.message);
             reject(error);
@@ -202,7 +290,7 @@ end tell
    */
   private async withClipboard(action: () => Promise<void>): Promise<void> {
     const saved = await new Promise<string | null>((resolve) => {
-      exec('pbpaste', { encoding: 'buffer' }, (error, stdout) => {
+      execFile(PBPASTE, [], { encoding: 'buffer' }, (error, stdout) => {
         if (error) resolve(null);
         else resolve((stdout as unknown as Buffer).toString('utf8'));
       });
@@ -229,11 +317,6 @@ end tell
       return;
     }
 
-    const escaped = text
-      .replace(/\\/g, '\\\\')
-      .replace(/"/g, '\\"')
-      .replace(/\n/g, '\\n');
-
     // Snippet buttons are meant to APPEND to a prompt the user is already
     // typing, so the chat input is already focused. We must NOT press Cmd+L:
     // in recent Kiro versions kiroAgent.focusContinueInput attaches the active
@@ -246,13 +329,13 @@ end tell
 tell application "Kiro" to activate
 delay 0.2
 tell application "System Events"
-  set the clipboard to " ${escaped}"
+  set the clipboard to ${appleScriptString(` ${text}`)}
   keystroke "v" using {command down}
 end tell
     `.trim();
 
     return new Promise((resolve, reject) => {
-      exec(`osascript -e '${script.replace(/'/g, "'\\''")}'`, (error) => {
+      runOsascript(script, {}, (error) => {
         if (error) {
           console.error(`❌ appendToChat failed:`, error.message);
           reject(error);
@@ -288,7 +371,7 @@ end tell
     `.trim();
 
     await new Promise<void>((resolve, reject) => {
-      exec(`osascript -e '${script.replace(/'/g, "'\\''")}'`, (error) => {
+      runOsascript(script, {}, (error) => {
         if (error) reject(error);
         else resolve();
       });
@@ -296,7 +379,7 @@ end tell
 
     // Read clipboard directly from Node with explicit UTF-8
     return new Promise((resolve, reject) => {
-      exec('pbpaste', { encoding: 'buffer' }, (error, stdout) => {
+      execFile(PBPASTE, [], { encoding: 'buffer' }, (error, stdout) => {
         if (error) reject(error);
         else resolve((stdout as unknown as Buffer).toString('utf8').trim());
       });
@@ -335,7 +418,7 @@ end tell
     `.trim();
 
     return new Promise((resolve, reject) => {
-      exec(`osascript -e '${script.replace(/'/g, "'\\''")}'`, (error) => {
+      runOsascript(script, {}, (error) => {
         if (error) {
           console.error(`❌ replaceChatInput failed:`, error.message);
           reject(error);
@@ -365,7 +448,7 @@ end tell
     `.trim();
 
     return new Promise((resolve, reject) => {
-      exec(`osascript -e '${script.replace(/'/g, "'\\''")}'`, (error) => {
+      runOsascript(script, {}, (error) => {
         if (error) {
           console.error(`❌ cancelKiroGeneration failed:`, error.message);
           reject(error);
@@ -400,7 +483,7 @@ end tell
     `.trim();
 
     return new Promise((resolve, reject) => {
-      exec(`osascript -e '${script.replace(/'/g, "'\\''")}'`, (error) => {
+      runOsascript(script, {}, (error) => {
         if (error) {
           console.error(`❌ navigateKiroSession failed:`, error.message);
           reject(error);
@@ -474,7 +557,7 @@ $.CGEventPost($.kCGHIDEventTap, restoreEvent);
     `.trim();
 
     return new Promise((resolve, reject) => {
-      exec(`osascript -l JavaScript -e '${script.replace(/'/g, "'\\''")}'`, (error) => {
+      runOsascript(script, { language: 'JavaScript' }, (error) => {
         if (error) {
           reject(error);
         } else {
@@ -511,7 +594,7 @@ delay 0.3
     `.trim();
 
     await new Promise<void>((resolve, reject) => {
-      exec(`osascript -e '${script}'`, (error) => {
+      runOsascript(script, {}, (error) => {
         if (error) reject(error);
         else resolve();
       });
@@ -519,7 +602,7 @@ delay 0.3
 
     // 3. Read clipboard
     const text = await new Promise<string>((resolve, reject) => {
-      exec('pbpaste', { encoding: 'buffer' }, (error, stdout) => {
+      execFile(PBPASTE, [], { encoding: 'buffer' }, (error, stdout) => {
         if (error) reject(error);
         else resolve((stdout as unknown as Buffer).toString('utf8').trim());
       });
@@ -552,7 +635,7 @@ delay 0.3
     // Quick: 5 frames, 2s interval (~8s total)
     // Long: 10 frames, 2s interval (~18s total)
     const modeResult = await new Promise<string>((resolve, reject) => {
-      exec(`osascript -e 'display dialog "Screen Recording" & return & return & "Quick: 5 frames (~2s)" & return & "Long: 10 frames (~7s)" buttons {"Cancel", "Long", "Quick"} default button "Quick" with title "Kiro Screen Record" with icon caution'`, { timeout: 30000 }, (error, stdout) => {
+      runOsascript('display dialog "Screen Recording" & return & return & "Quick: 5 frames (~2s)" & return & "Long: 10 frames (~7s)" buttons {"Cancel", "Long", "Quick"} default button "Quick" with title "Kiro Screen Record" with icon caution', { timeout: 30000 }, (error, stdout) => {
         if (error) {
           reject(new Error('cancelled'));
         } else {
@@ -576,7 +659,7 @@ delay 0.3
     console.log(`🎬 User selected ${isLong ? 'Long' : 'Quick'} mode (${frameCount} frames, ${intervalMs}ms interval)...`);
 
     // Notify recording start
-    exec(`osascript -e 'display notification "Recording ${frameCount} frames..." with title "🎬 Started"'`);
+    runOsascript(`display notification "Recording ${frameCount} frames..." with title "🎬 Started"`);
 
     // Phase 1: Capture all frames as fast as possible (PNG only)
     const capturedPngs: string[] = [];
@@ -593,7 +676,7 @@ delay 0.3
       // Recording permission by writing no file, so the exit status alone is
       // not enough — the file has to be there and be non-empty.
       const captureError = await new Promise<string>((resolve) => {
-        exec(`/usr/sbin/screencapture -x "${framePng}"`, { env: { ...process.env, PATH: '/usr/sbin:/usr/bin:/bin:/usr/local/bin:' + (process.env.PATH || '') } }, (error, _stdout, stderr) => {
+        execFile(SCREENCAPTURE, ['-x', framePng], { env: { ...process.env, PATH: '/usr/sbin:/usr/bin:/bin:/usr/local/bin:' + (process.env.PATH || '') } }, (error, _stdout, stderr) => {
           const message = (stderr || '').trim() || error?.message || '';
           if (error) resolve(message || `screencapture exited with an error`);
           else if (!existsSync(framePng) || statSync(framePng).size === 0) resolve(message || 'screencapture wrote no image');
@@ -637,7 +720,7 @@ delay 0.3
       const frameJpg = framePng.replace(/\.png$/, '.jpg');
 
       await new Promise<void>((resolve) => {
-        exec(`sips --resampleWidth ${maxWidth} --setProperty format jpeg --setProperty formatOptions 70 "${framePng}" --out "${frameJpg}"`, () => resolve());
+        execFile(SIPS, ['--resampleWidth', String(maxWidth), '--setProperty', 'format', 'jpeg', '--setProperty', 'formatOptions', '70', framePng, '--out', frameJpg], () => resolve());
       });
 
       if (existsSync(frameJpg) && statSync(frameJpg).size > 0) {
@@ -673,7 +756,7 @@ var se = Application('System Events');
 se.keystroke('l', {using: 'command down'});
 delay(0.5);
 
-var files = [${frames.map(f => `"${f}"`).join(', ')}];
+var files = [${frames.map(f => JSON.stringify(f)).join(', ')}];
 var pasteboard = $.NSPasteboard.generalPasteboard;
 
 for (var i = 0; i < files.length; i++) {
@@ -689,7 +772,7 @@ for (var i = 0; i < files.length; i++) {
     `.trim();
 
     await new Promise<void>((resolve, reject) => {
-      exec(`osascript -l JavaScript -e '${pasteScript.replace(/'/g, "'\\''")}'`, { timeout: 20000 }, (error) => {
+      runOsascript(pasteScript, { language: 'JavaScript', timeout: 20000 }, (error) => {
         if (error) {
           console.error('❌ screenRecordToChat paste failed:', error.message);
           reject(error);
@@ -771,7 +854,7 @@ newFile || 'cancelled';
     `.trim();
 
     const filePath = await new Promise<string>((resolve, reject) => {
-      exec(`osascript -l JavaScript -e '${detectScript.replace(/'/g, "'\\''")}'`, { timeout: 35000 }, (error, stdout) => {
+      runOsascript(detectScript, { language: 'JavaScript', timeout: 35000 }, (error, stdout) => {
         if (error) {
           reject(error);
         } else {
@@ -788,7 +871,7 @@ newFile || 'cancelled';
     // Step 2: Compress with sips (JPEG, max 1920px)
     const compressedPath = filePath.replace('.png', '-kiro.jpg');
     await new Promise<void>((resolve) => {
-      exec(`sips --resampleWidth 1920 --setProperty format jpeg --setProperty formatOptions 80 "${filePath}" --out "${compressedPath}"`, { timeout: 10000 }, () => resolve());
+      execFile(SIPS, ['--resampleWidth', '1920', '--setProperty', 'format', 'jpeg', '--setProperty', 'formatOptions', '80', filePath, '--out', compressedPath], { timeout: 10000 }, () => resolve());
     });
 
     const finalPath = existsSync(compressedPath) ? compressedPath : filePath;
@@ -811,10 +894,9 @@ newFile || 'cancelled';
   async pasteFileIntoKiroChat(filePath: string): Promise<void> {
     if (platform() !== 'darwin') return;
 
-    const escaped = filePath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const script = `
 ObjC.import('AppKit');
-var fileURL = $.NSURL.fileURLWithPath("${escaped}");
+var fileURL = $.NSURL.fileURLWithPath(${JSON.stringify(filePath)});
 var pasteboard = $.NSPasteboard.generalPasteboard;
 pasteboard.clearContents;
 pasteboard.writeObjects($.NSArray.arrayWithObject(fileURL));
@@ -835,7 +917,7 @@ se.keystroke('v', {using: 'command down'});
     `.trim();
 
     return new Promise((resolve, reject) => {
-      exec(`osascript -l JavaScript -e '${script.replace(/'/g, "'\\''")}'`, { timeout: 10000 }, (error) => {
+      runOsascript(script, { language: 'JavaScript', timeout: 10000 }, (error) => {
         if (error) {
           console.error(`❌ pasteFileIntoKiroChat failed:`, error.message);
           reject(error);
@@ -940,7 +1022,7 @@ se.keystroke('v', {using: 'command down'});
 
     // Probe dimensions for logging only — orientation is left as recorded
     const dims = await new Promise<string>((resolve) => {
-      exec(`ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "${videoPath}"`, { timeout: 10000 }, (err, out) => resolve(out?.trim() || ''));
+      execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', videoPath], { timeout: 10000 }, (_err, out) => resolve(out?.trim() || ''));
     });
 
     if (dims) {
@@ -951,7 +1033,7 @@ se.keystroke('v', {using: 'command down'});
     const vf = 'fps=1,scale=1280:-2';
 
     await new Promise<void>((resolve, reject) => {
-      exec(`ffmpeg -i "${videoPath}" -vf "${vf}" -q:v 4 "${framesDir}/frame-%02d.jpg" -y`, { timeout: 30000 }, (error) => {
+      execFile('ffmpeg', ['-i', videoPath, '-vf', vf, '-q:v', '4', `${framesDir}/frame-%02d.jpg`, '-y'], { timeout: 30000 }, (error) => {
         if (error) { reject(error); } else { resolve(); }
       });
     });
@@ -989,7 +1071,7 @@ var se = Application('System Events');
 // focus into the chat input. We are already attaching files here.
 se.keystroke('l', {using: 'command down'});
 delay(0.5);
-var files = [${frames.map(f => `"${f}"`).join(', ')}];
+var files = [${frames.map(f => JSON.stringify(f)).join(', ')}];
 var pasteboard = $.NSPasteboard.generalPasteboard;
 for (var i = 0; i < files.length; i++) {
   pasteboard.clearContents;
@@ -1003,7 +1085,7 @@ for (var i = 0; i < files.length; i++) {
     `.trim();
 
     await new Promise<void>((resolve, reject) => {
-      exec(`osascript -l JavaScript -e '${pasteScript.replace(/'/g, "'\\''")}'`, { timeout: 30000 }, (error) => {
+      runOsascript(pasteScript, { language: 'JavaScript', timeout: 30000 }, (error) => {
         if (error) { reject(error); } else { resolve(); }
       });
     });
@@ -1017,61 +1099,20 @@ for (var i = 0; i < files.length; i++) {
   }
 
   private async showNotification(title: string, message: string, sound: boolean): Promise<void> {
-    const escaped = message.replace(/"/g, '\\"');
-    const escapedTitle = title.replace(/"/g, '\\"');
     const soundClause = sound ? ' sound name "Submarine"' : '';
-    exec(`osascript -e 'display notification "${escaped}" with title "${escapedTitle}"${soundClause}'`);
+    runOsascript(`display notification ${appleScriptString(message)} with title ${appleScriptString(title)}${soundClause}`);
   }
 
   private async executeMacOS(shortcut: string): Promise<void> {
-    const parts = shortcut.toLowerCase().split('+');
-    const key = parts.pop() || '';
-    const modifiers = parts;
-
-    // Build AppleScript keystroke
-    const modifierMap: Record<string, string> = {
-      'cmd': 'command down',
-      'shift': 'shift down',
-      'ctrl': 'control down',
-      'alt': 'option down',
-      'opt': 'option down',
-    };
-
-    const appleModifiers = modifiers
-      .map((m) => modifierMap[m])
-      .filter(Boolean)
-      .join(', ');
-
-    // Handle special keys
-    const specialKeys: Record<string, string> = {
-      'f5': 'key code 96',
-      'f1': 'key code 122',
-      'f2': 'key code 120',
-      '`': 'key code 50',
-      'escape': 'key code 53',
-      'return': 'key code 36',
-      'tab': 'key code 48',
-      'space': 'key code 49',
-    };
-
-    let script: string;
-
-    if (specialKeys[key]) {
-      if (appleModifiers) {
-        script = `tell application "System Events" to ${specialKeys[key]} using {${appleModifiers}}`;
-      } else {
-        script = `tell application "System Events" to ${specialKeys[key]}`;
-      }
-    } else {
-      if (appleModifiers) {
-        script = `tell application "System Events" to keystroke "${key}" using {${appleModifiers}}`;
-      } else {
-        script = `tell application "System Events" to keystroke "${key}"`;
-      }
+    // Only allow-listed modifiers and keys ever reach AppleScript.
+    const script = buildShortcutScript(shortcut);
+    if (script === null) {
+      console.error(`❌ Shortcut rejected (not on the allow-list): ${JSON.stringify(shortcut)}`);
+      throw new Error('shortcut not allowed');
     }
 
     return new Promise((resolve, reject) => {
-      exec(`osascript -e '${script}'`, (error) => {
+      runOsascript(script, {}, (error) => {
         if (error) {
           console.error(`❌ Shortcut failed: ${shortcut}`, error.message);
           reject(error);

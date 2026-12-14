@@ -134,3 +134,48 @@ Known limitation, tracked for January (not a 1.8 regression): while the ghost wa
 still accept presses (`AnimatedPromptCommand.RunCommand` and the page 1 actions do not check
 `GhostAnimationManager.IsRunning`). Since `0c12ee9` each walking tile shows its label faintly (white at 45 %, soft dark
 outline), so Stop and the other keys can be found under the ghost.
+## Kirocan 1.8.1 — answers to the security review of 1.7.1
+Logitech's security review of 1.7.1 reported one medium and three low findings. 1.8.1 follows 1.8 (Christmas
+Edition) and changes only what is described here. The control port, the prompt-id catalog, the one-time
+iPhone upload token, the old-Bridge replacement and the turn detection are unchanged from 1.8.
+**Low — the Bridge executable is ad-hoc signed only.** Still true in 1.8.1: `bin/mxkiro-bridge` is a universal
+binary (x86_64 + arm64, since 1.8) with an ad-hoc signature on each slice. Developer ID signing with the hardened
+runtime and notarization is planned. We have asked Logitech whether that is required for the Marketplace and
+will ship it in a later release; 1.8.1 does not change signing.
+**Medium — the iPhone camera action opens an HTTP listener on all interfaces.** Not changed in 1.8.1. The
+receiver on port 9849 still listens on all interfaces for at most 60 seconds per press, only on `POST /u/<token>`,
+for one upload, with magic-byte checks and the 10 MB / 50 MB caps, and closes after 5 invalid requests. We have
+proposed a fix to Logitech (listen only on the active LAN address, a longer one-time token, and a confirmation
+on the Mac that shows the sender's address before anything reaches Kiro) and are waiting for their answer.
+**Low — the Bridge changes `com.apple.screencapture show-thumbnail` and never restores it.** Fixed in 1.8: the
+`defaults write` call is gone and no Kirocan code reads or writes that setting. Kirocan does not switch it back
+itself, because it cannot tell whether the user changed it since. Users of 1.7.1 or earlier can restore the
+macOS default with `defaults delete com.apple.screencapture show-thumbnail` (README "Known Limitations" and the
+1.8.1 changelog say so).
+**Low — a shortcut string is interpolated into `osascript` through a shell.** Fixed in 1.8.1.
+- Where shortcut strings come from: only from the Bridge's own code. `ShortcutExecutor.execute()` is called
+  with four literals, `cmd+l` and `cmd+t` (New Session), `cmd+i` (Inline Chat) and `cmd+shift+r` (Terminal to
+  Chat). No HTTP route accepts a shortcut: the control port has no `/shortcut` route (404) and `/prompt` and
+  `/snippet` take catalog ids only. The `shortcut` buttons in `~/.kiro-mx/config.json` are written as defaults
+  but never executed (`getButtonForPress` has no caller). The MCP entry point only posts `/state/*`, and the
+  iPhone receiver hands over a file path, never a script. So in 1.7.1 the injection was not reachable from the
+  network or by a token holder; it was a latent defect.
+- No shell: every `osascript` run goes through one function, `runOsascript()`, which calls
+  `execFile('/usr/bin/osascript', ['-e', script])` (or `['-l', 'JavaScript', '-e', script]`). `pbpaste`, `sips`,
+  `screencapture`, `ffprobe` and `ffmpeg` are also started with `execFile` and argument lists, so file names
+  such as a screenshot name are never parsed by a shell. `grep -nE "\bexec\(" packages/bridge/src` is empty.
+- Allow-list: `buildShortcutScript()` accepts the modifiers `cmd`, `shift`, `ctrl`, `alt`, `opt` and as key
+  either a named key (`f1`, `f2`, `f5`, `` ` ``, `escape`, `return`, `tab`, `space`, sent by key code) or one
+  character out of `a`–`z`, `0`–`9` and `, . / - = [ ] ;`. Anything else, including an unknown modifier, is
+  refused before a process starts.
+- AppleScript strings: prompt and snippet texts, notification texts and the shortcut key are quoted by
+  `appleScriptString()`, which escapes backslash and double quote and turns line breaks and tabs into
+  AppleScript escapes. File paths inside the JavaScript-for-Automation scripts are JSON string literals.
+### 1.8.1 verification
+| Case | Check | Result |
+|------|-------|--------|
+| S1 | Dry-run harness: the Bridge's compiled `shortcut-executor.js` from 1.8 and from 1.8.1, with `node:child_process` replaced by a recorder (no osascript or other tool runs; the 1.8 shell strings are parsed by `/bin/sh` with every tool replaced by a function that prints its argv). 45 steps: the 12 shortcut strings (the 4 used plus the 8 config defaults), all 13 prompts, all 6 snippets, prompt with file, Struct read/replace and its Return, Stop (Ctrl+C), session left/right, scroll, Ask Kiro, Screenshot, Screen Record, photo paste, video frames, notification | All 45 identical: same programs, same argv (51 osascript scripts byte for byte), same timeouts |
+| S2 | Same harness, 18 hostile shortcuts: `'`, `"`, `\`, `'; touch …; '`, `$(…)`, backticks, an AppleScript `do shell script` break-out, `a;b`, newlines, unknown and prototype-named modifiers (`evil`, `constructor`, `__proto__`), empty key, `cmd+;` | 1.8.1: 17 refused with no process started, marker file never created; `cmd+;` sends the `;` keystroke. 1.8: `cmd+'; touch /tmp/kc181-pwned; '` ran `touch` through the shell (marker created) |
+| S3 | Real `osascript`, no UI: `return <appleScriptString(payload)>` and the JXA JSON literal for 7 payloads with quotes, backslashes, line breaks, `do shell script`, `$(…)` | 7/7 returned the payload unchanged, no command ran |
+| S4 | Control-port matrix (as C5) on a scratch-port build of the 1.8.1 source (port 19848, scratch HOME), x86_64 under Rosetta and arm64 | Both: no/invalid token 401/401, valid 200, `Origin` 403, foreign `Host` 403, GET `/prompt` and `/session/new` 405/405, unknown id 400, free text on `/prompt` and `/snippet` 400/400, `POST /shortcut` 404, `[::1]` and LAN refused, single listener `127.0.0.1:19848`, nothing on 9847, token file 0600 and removed on SIGTERM |
+| S5 | Packaged universal Bridge, each slice, scratch HOME, while the installed Bridge holds 9848 | Both slices start and exit 1 with "Failed to start server. Is port 9848 in use?"; the installed Bridge keeps its PID |
