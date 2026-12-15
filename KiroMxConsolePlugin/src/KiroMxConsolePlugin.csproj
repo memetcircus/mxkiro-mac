@@ -70,6 +70,26 @@
           SkipUnchangedFiles="true" />
     <Message Text="🎄 Copied @(KeyFaceFiles->Count()) Christmas key faces to $(OutputPath)..\sprites\keys\christmas\" Importance="High" />
   </Target>
+  <!-- Embeds the SHA-256 of bin/mxkiro-bridge as assembly metadata "BridgeSha256";
+       BridgeIntegrity checks it right before the plugin starts the bridge. Debug builds
+       hash the same file CopyBridgeBinary copies next to the DLL, so the dev .link flow
+       keeps working: after rebuilding the Bridge, rebuild the plugin. Without the binary
+       the value is empty (Debug starts unchecked, Release refuses to start). -->
+  <Target Name="EmbedBridgeSha256" BeforeTargets="CreateGeneratedAssemblyInfoInputsCacheFile">
+    <GetFileHash Condition="Exists('$(BaseOutputPath)mxkiro-bridge')"
+                 Files="$(BaseOutputPath)mxkiro-bridge" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="BridgeSha256Raw" />
+    </GetFileHash>
+    <PropertyGroup>
+      <BridgeSha256>$([System.String]::Copy('$(BridgeSha256Raw)').ToLowerInvariant())</BridgeSha256>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>BridgeSha256</_Parameter1>
+        <_Parameter2>$(BridgeSha256)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
   <Target Name="CopyBridgeBinary" AfterTargets="PostBuildEvent">
     <Message Text="📦 Copying Bridge binary..." Importance="High" />
     <Copy Condition="Exists('$(BaseOutputPath)mxkiro-bridge')"

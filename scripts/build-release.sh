@@ -1,13 +1,23 @@
 #!/bin/bash
 # Build release .lplug4 package for Logitech Marketplace
 # Usage: ./scripts/build-release.sh
+#
+# Optional Developer ID signing and notarization of the bundled bridge, driven only by
+# the environment (no secrets live in this repo):
+#   KIROCAN_SIGN_IDENTITY  codesign identity, e.g. "Developer ID Application: Name (TEAMID)"
+#   KIROCAN_NOTARY_PROFILE keychain profile created beforehand with
+#                          `xcrun notarytool store-credentials <profile>`
+# Neither set: the bridge is signed ad hoc with the hardened runtime, as before.
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUN="$HOME/.bun/bin/bun"
 PLUGIN_DIR="$PROJECT_DIR/KiroMxConsolePlugin"
 BRIDGE_DIR="$PROJECT_DIR/packages/bridge"
+BRIDGE_ID="dev.kirocan.mxkiro-bridge"
+BRIDGE_ENTITLEMENTS="$SCRIPT_DIR/mxkiro-bridge.entitlements"
 # KIROCAN_OUTPUT writes the package elsewhere, e.g. to keep a submitted package untouched
 OUTPUT="${KIROCAN_OUTPUT:-$HOME/Desktop/Kirocan-for-Mac.lplug4}"
 TILES_DIR="$PROJECT_DIR/assets/sprites/tiles"
@@ -31,6 +41,11 @@ echo "╚═══════════════════════�
 echo ""
 
 # ─── Check tools ───
+if [ -n "${KIROCAN_NOTARY_PROFILE:-}" ] && [ -z "${KIROCAN_SIGN_IDENTITY:-}" ]; then
+  echo "❌ KIROCAN_NOTARY_PROFILE is set but KIROCAN_SIGN_IDENTITY is not: notarization needs a Developer ID signature"
+  exit 1
+fi
+
 if ! command -v dotnet &>/dev/null; then
   echo "❌ dotnet not found"
   exit 1
@@ -171,11 +186,36 @@ BRIDGE_SLICES="$(mktemp -d)"
 # Bridge does not need the faster instruction set.
 for target in x64-baseline arm64; do
   "$BUN" build --compile --target="bun-darwin-$target" src/index.ts --outfile "$BRIDGE_SLICES/mxkiro-bridge-$target"
-  codesign --force --sign - "$BRIDGE_SLICES/mxkiro-bridge-$target"
+  codesign --force --sign - -i "$BRIDGE_ID" -o runtime --entitlements "$BRIDGE_ENTITLEMENTS" "$BRIDGE_SLICES/mxkiro-bridge-$target"
 done
 lipo -create "$BRIDGE_SLICES/mxkiro-bridge-x64-baseline" "$BRIDGE_SLICES/mxkiro-bridge-arm64" \
   -output "$PLUGIN_DIR/bin/mxkiro-bridge"
 rm -rf "$BRIDGE_SLICES"
+
+# Optional: Developer ID signature (+ notarization). Runs before the C# build, so the
+# SHA-256 the plugin embeds is the hash of the final binary.
+if [ -n "${KIROCAN_SIGN_IDENTITY:-}" ]; then
+  echo "🔏 Signing Bridge with Developer ID..."
+  codesign --force --options runtime --timestamp -i "$BRIDGE_ID" --entitlements "$BRIDGE_ENTITLEMENTS" \
+    --sign "$KIROCAN_SIGN_IDENTITY" "$PLUGIN_DIR/bin/mxkiro-bridge"
+  if codesign -dv "$PLUGIN_DIR/bin/mxkiro-bridge" 2>&1 | grep -q "Signature=adhoc"; then
+    echo "❌ Bridge binary is still ad-hoc signed after the Developer ID step"
+    exit 1
+  fi
+  if [ -n "${KIROCAN_NOTARY_PROFILE:-}" ]; then
+    echo "📮 Notarizing Bridge (bare Mach-O, nothing to staple)..."
+    NOTARY_DIR="$(mktemp -d)"
+    ditto -c -k --keepParent "$PLUGIN_DIR/bin/mxkiro-bridge" "$NOTARY_DIR/mxkiro-bridge.zip"
+    notary_out="$(xcrun notarytool submit "$NOTARY_DIR/mxkiro-bridge.zip" --keychain-profile "$KIROCAN_NOTARY_PROFILE" --wait 2>&1)" || true
+    rm -rf "$NOTARY_DIR"
+    echo "$notary_out" | sed 's/^/   /'
+    if ! echo "$notary_out" | grep -q "status: Accepted"; then
+      echo "❌ Notarization was not accepted"
+      exit 1
+    fi
+  fi
+fi
+
 bridge_archs="$(lipo -archs "$PLUGIN_DIR/bin/mxkiro-bridge")"
 for arch in x86_64 arm64; do
   if [[ " $bridge_archs " != *" $arch "* ]]; then
@@ -186,7 +226,24 @@ for arch in x86_64 arm64; do
     echo "❌ Bridge binary $arch slice signature does not verify"
     exit 1
   fi
+  slice_info="$(codesign -dv --arch "$arch" "$PLUGIN_DIR/bin/mxkiro-bridge" 2>&1)"
+  if ! echo "$slice_info" | grep -q "^Identifier=$BRIDGE_ID\$"; then
+    echo "❌ Bridge binary $arch slice identifier is not $BRIDGE_ID"
+    echo "$slice_info" | grep "^Identifier=" | sed 's/^/   /'
+    exit 1
+  fi
+  if [ -z "${KIROCAN_SIGN_IDENTITY:-}" ]; then
+    expected_flags="flags=0x10002(adhoc,runtime)"
+  else
+    expected_flags="flags=0x10000(runtime)"
+  fi
+  if ! echo "$slice_info" | grep -qF "$expected_flags"; then
+    echo "❌ Bridge binary $arch slice lacks $expected_flags"
+    echo "$slice_info" | grep -o "flags=[^ ]*" | sed 's/^/   /'
+    exit 1
+  fi
 done
+echo "   ✅ Bridge signature: $BRIDGE_ID, $expected_flags on both slices"
 echo "   ✅ Bridge binary: $(ls -lh "$PLUGIN_DIR/bin/mxkiro-bridge" | awk '{print $5}'), universal ($bridge_archs)"
 
 # ─── Step 2: Build C# plugin (Release) ───
@@ -213,6 +270,18 @@ if [ "$(lipo -archs "$PLUGIN_DIR/bin/Release/bin/mxkiro-bridge")" != "$bridge_ar
 fi
 echo "   ✅ mxkiro-bridge present ($bridge_archs)"
 
+# The plugin refuses to start a bridge whose SHA-256 differs from the one it embeds.
+release_bridge_sha="$(shasum -a 256 "$PLUGIN_DIR/bin/Release/bin/mxkiro-bridge" | awk '{print $1}')"
+if [ "$release_bridge_sha" != "$(shasum -a 256 "$PLUGIN_DIR/bin/mxkiro-bridge" | awk '{print $1}')" ]; then
+  echo "❌ mxkiro-bridge in Release output differs from the binary just built"
+  exit 1
+fi
+if ! LC_ALL=C grep -a -F -q "$release_bridge_sha" "$PLUGIN_DIR/bin/Release/bin/KiroMxConsolePlugin.dll"; then
+  echo "❌ KiroMxConsolePlugin.dll does not embed the bridge SHA-256 $release_bridge_sha"
+  exit 1
+fi
+echo "   ✅ Plugin embeds the bridge SHA-256 ($release_bridge_sha)"
+
 for set in $SPRITE_SETS; do
   count=$(find "$PLUGIN_DIR/bin/Release/sprites/tiles/$set" -maxdepth 1 -type f -name 'frame-*.png' 2>/dev/null | wc -l | tr -d ' ')
   if [ "$count" != "270" ]; then
@@ -236,14 +305,25 @@ logiplugintool pack "$PLUGIN_DIR/bin/Release/" "$OUTPUT"
 echo "🔍 Verifying package..."
 logiplugintool verify "$OUTPUT"
 PACKED_BRIDGE="$(mktemp -d)"
-unzip -q -o "$OUTPUT" bin/mxkiro-bridge -d "$PACKED_BRIDGE"
+unzip -q -o "$OUTPUT" bin/mxkiro-bridge bin/KiroMxConsolePlugin.dll -d "$PACKED_BRIDGE"
 packed_archs="$(lipo -archs "$PACKED_BRIDGE/bin/mxkiro-bridge")"
+packed_bridge_sha="$(shasum -a 256 "$PACKED_BRIDGE/bin/mxkiro-bridge" | awk '{print $1}')"
+if LC_ALL=C grep -a -F -q "$packed_bridge_sha" "$PACKED_BRIDGE/bin/KiroMxConsolePlugin.dll"; then
+  packed_hash_ok=1
+else
+  packed_hash_ok=0
+fi
 rm -rf "$PACKED_BRIDGE"
 if [ "$packed_archs" != "$bridge_archs" ]; then
   echo "❌ Packaged bin/mxkiro-bridge is not universal (has: $packed_archs)"
   exit 1
 fi
 echo "   ✅ Packaged Bridge: $packed_archs"
+if [ "$packed_hash_ok" != "1" ]; then
+  echo "❌ Packaged KiroMxConsolePlugin.dll does not embed the SHA-256 of the packaged bridge ($packed_bridge_sha)"
+  exit 1
+fi
+echo "   ✅ Packaged plugin embeds the packaged bridge SHA-256"
 echo "   Sprite tiles in package:"
 unzip -l "$OUTPUT" | awk '{print $4}' | grep '^sprites/tiles/.*\.png$' | cut -d/ -f3 | sort | uniq -c | sed 's/^/     /'
 echo "   Christmas key faces in package:"

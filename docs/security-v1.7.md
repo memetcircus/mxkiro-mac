@@ -19,11 +19,11 @@ spawned by Logi Plugin Service — not only against a Bridge run from source.
 Removed outright. `packages/bridge/src/ws-server.ts` deleted, port 9847 constants gone, no listener remains. The shipped plugin never had a WebSocket client (it polls `/health` every 500 ms).
 
 **F3 — one-time tokenized upload URL, single upload, media validation, disclosure**
-- Each iPhone Record press mints a fresh 6-character base32 token; the receiver answers only on `POST /u/<token>`, any other path 404s.
-- The URL is delivered as a QR code (ECC H, 1024 px) written 0600 inside a 0700 temp dir, opened in Preview, deleted after 30 s. A typed 6-character fallback exists.
+- Each iPhone Record press mints a fresh 6-character base32 token (16 characters since 1.8.1); the receiver answers only on `POST /u/<token>`, any other path 404s.
+- The URL is delivered as a QR code (ECC H, 1024 px) written 0600 inside a 0700 temp dir, opened in Preview, deleted after 30 s. A typed 6-character fallback exists (16 characters since 1.8.1).
 - Receiver shuts down after the first valid upload, after 60 s, or after 5 invalid requests.
 - Content-Type must be `image/*`, `video/*` or `multipart/form-data` **and** the leading bytes must match a known signature (JPEG, PNG, HEIC/HEIF, MP4/MOV with a known `ftyp` brand), otherwise 415. Caps: 10 MB photo, 50 MB video.
-- A macOS notification on every press states that port 9849 opens to the LAN for 60 s and accepts exactly one upload; README, `docs/INSTALL.md` and `docs/iphone-shortcut-setup.md` carry the network-exposure section.
+- A macOS notification on every press states that port 9849 opens to the LAN for 60 s and accepts exactly one upload (since 1.8.1: on the active network's address only, with the full URL, and every upload needs a confirmation on the Mac; see the 1.8.1 section); README, `docs/INSTALL.md` and `docs/iphone-shortcut-setup.md` carry the network-exposure section.
 
 Version metadata is `1.7` in `LoupedeckPackage.yaml`; `scripts/build-release.sh` produces the `.lplug4`.
 
@@ -136,17 +136,52 @@ still accept presses (`AnimatedPromptCommand.RunCommand` and the page 1 actions 
 outline), so Stop and the other keys can be found under the ghost.
 ## Kirocan 1.8.1 — answers to the security review of 1.7.1
 Logitech's security review of 1.7.1 reported one medium and three low findings. 1.8.1 follows 1.8 (Christmas
-Edition) and changes only what is described here. The control port, the prompt-id catalog, the one-time
-iPhone upload token, the old-Bridge replacement and the turn detection are unchanged from 1.8.
-**Low — the Bridge executable is ad-hoc signed only.** Still true in 1.8.1: `bin/mxkiro-bridge` is a universal
-binary (x86_64 + arm64, since 1.8) with an ad-hoc signature on each slice. Developer ID signing with the hardened
-runtime and notarization is planned. We have asked Logitech whether that is required for the Marketplace and
-will ship it in a later release; 1.8.1 does not change signing.
-**Medium — the iPhone camera action opens an HTTP listener on all interfaces.** Not changed in 1.8.1. The
-receiver on port 9849 still listens on all interfaces for at most 60 seconds per press, only on `POST /u/<token>`,
-for one upload, with magic-byte checks and the 10 MB / 50 MB caps, and closes after 5 invalid requests. We have
-proposed a fix to Logitech (listen only on the active LAN address, a longer one-time token, and a confirmation
-on the Mac that shows the sender's address before anything reaches Kiro) and are waiting for their answer.
+Edition) and changes only what is described here. The control port, the prompt-id catalog, the old-Bridge
+replacement and the turn detection are unchanged from 1.8. Logitech accepted the plans for #1 and #2 below
+before they were built.
+**Low — the Bridge executable is ad-hoc signed only.** Partly changed in 1.8.1. Logitech confirmed that
+Developer ID signing is not required for the listing: the Marketplace package signature and its per-file SHA-256
+cover `bin/mxkiro-bridge` at install and at every plugin load. 1.8.1 adds what needs no Apple certificate:
+- The plugin embeds the SHA-256 of the Bridge it was built with (assembly metadata `BridgeSha256`, written by the
+  `EmbedBridgeSha256` build target) and `BridgeIntegrity.Check()` hashes the file right before `Process.Start`.
+  On a mismatch, a missing fingerprint or a read error the Bridge is not started, and the keys show the existing
+  StartFailed state ("Bridge failed / Press to retry") with the reason in Options+, e.g. "the bridge program does
+  not match this plugin build". `scripts/build-release.sh` fails unless the DLL embeds the hash of the Bridge
+  next to it, in the Release output and again in the packed `.lplug4`.
+- Each slice is signed with the identifier `dev.kirocan.mxkiro-bridge` (before: generated `mxkiro-bridge-arm64-<hash>`)
+  and with the hardened runtime, still ad hoc (`flags=0x10002(adhoc,runtime)`). The only entitlements are
+  `com.apple.security.cs.allow-jit` and `com.apple.security.cs.allow-unsigned-executable-memory`
+  (`scripts/mxkiro-bridge.entitlements`), which bun's JavaScriptCore needs. Both slices passed the control-port
+  matrix with the runtime on (S4, S9), so it is kept.
+- Developer ID signing and notarization are prepared but not used for 1.8.1: with `KIROCAN_SIGN_IDENTITY` set,
+  the build re-signs the universal binary with that identity, `--options runtime --timestamp`, and fails if it is
+  still ad hoc; with `KIROCAN_NOTARY_PROFILE` also set it submits a zip of the binary with `xcrun notarytool submit
+  --keychain-profile … --wait` and fails unless the status is Accepted (a bare Mach-O cannot be stapled; Gatekeeper
+  looks the ticket up online). Credentials come only from the keychain (`xcrun notarytool store-credentials`),
+  never from the repo.
+**Medium — the iPhone camera action opens an HTTP listener on all interfaces.** Fixed in 1.8.1, with the Mac
+confirmation as the main protection, as agreed with Logitech:
+- Bind: the receiver listens only on the IPv4 address of the active interface (the one on the default route,
+  `route -n get default`; when that is a `utun`, `bridge`, `awdl`, `llw` or `lo` interface or has no IPv4, the
+  first `en*` interface with a non-internal IPv4), only for the 60 s window. The QR code and the notification carry
+  `http://<mac-ip>:9849/u/<token>`. Loopback and every other interface are refused.
+- Confirmation: after one valid upload the listener closes at once, whatever the user answers. Before anything
+  reaches Kiro, a "Kirocan iPhone Upload" dialog shows the sender's IP address, Photo or Video, the size, and a
+  256 px preview (an `.icns` made with `sips` from the photo or from the first extracted video frame; "Preview not
+  available" with the caution icon when `sips` fails). Discard is the default and the cancel button; Discard,
+  Escape, the 60 s give-up and any error delete the file, the extracted frames and the preview at once, and nothing
+  is pasted. Only "Paste into Kiro" continues to the paste. All dynamic text in the dialog is quoted by
+  `appleScriptString()`. While the dialog is open a second press gets "already listening".
+- Bringing the dialog to the front: the plugin runs its no-prompt Automation check (the same one as the 1.8 consent
+  dialog) on the key press and asks for `POST /iphone-camera?frontmost=1` only when System Events may already be
+  controlled. Then the dialog is shown through System Events, with a fallback to the plain dialog on -1743, -1744,
+  -600 or -10004. No permission prompt is ever triggered. The flag changes nothing but how the dialog is raised.
+- Token: 16 base32 characters (80 bits) instead of 6. It is still sent in clear text over HTTP, so the token alone
+  is not relied on: anyone who sees it can at most make the confirmation appear, with their own IP address in it.
+  TLS was not used because iPhone Shortcuts' "Get Contents of URL" rejects a self-signed certificate unless the
+  user installs a root CA profile with full trust, which would be a worse trade.
+- Unchanged: constant-time token comparison, the 60 s timeout, closing after 5 invalid requests, the magic-byte
+  check, and the 10 MB / 50 MB caps.
 **Low — the Bridge changes `com.apple.screencapture show-thumbnail` and never restores it.** Fixed in 1.8: the
 `defaults write` call is gone and no Kirocan code reads or writes that setting. Kirocan does not switch it back
 itself, because it cannot tell whether the user changed it since. Users of 1.7.1 or earlier can restore the
@@ -179,3 +214,8 @@ macOS default with `defaults delete com.apple.screencapture show-thumbnail` (REA
 | S3 | Real `osascript`, no UI: `return <appleScriptString(payload)>` and the JXA JSON literal for 7 payloads with quotes, backslashes, line breaks, `do shell script`, `$(…)` | 7/7 returned the payload unchanged, no command ran |
 | S4 | Control-port matrix (as C5) on a scratch-port build of the 1.8.1 source (port 19848, scratch HOME), x86_64 under Rosetta and arm64 | Both: no/invalid token 401/401, valid 200, `Origin` 403, foreign `Host` 403, GET `/prompt` and `/session/new` 405/405, unknown id 400, free text on `/prompt` and `/snippet` 400/400, `POST /shortcut` 404, `[::1]` and LAN refused, single listener `127.0.0.1:19848`, nothing on 9847, token file 0600 and removed on SIGTERM |
 | S5 | Packaged universal Bridge, each slice, scratch HOME, while the installed Bridge holds 9848 | Both slices start and exit 1 with "Failed to start server. Is port 9848 in use?"; the installed Bridge keeps its PID |
+| S6 | Receiver bind and token, compiled 1.8.1 `photo-receiver.js` / `qr-setup.js`, scratch port 19849 | `resolveReceiverAddress()` returned the default-route interface's IPv4 (en1, `172.20.10.2` at the time). `lsof` showed only `172.20.10.2:19849`; `127.0.0.1:19849` refused; a real JPEG to `/u/<token>` 200 with `remoteAddress` `172.20.10.2`, `isVideo` false and the size, then nothing listening; 5 wrong tokens 404 and the listener closed; `mintUploadToken()` 16 characters from the base32 alphabet |
+| S7 | Confirmation, dry-run harness (as S1) with the recorder answering the dialog, photo and video, plain and frontmost | "Paste into Kiro": the paste runs. Discard (error -128), `GAVE_UP` and an osascript error: no paste, media file and `/tmp/kiro-iphone-frames` deleted at once, "Discarded the upload from <ip>." notification, busy flag cleared. All four dialog variants (plain/frontmost, with/without icon) compile with `osacompile` (no UI shown). `buildPreviewIcon` gives a "Mac OS X icon" `.icns` for a JPEG, a HEIC and an ffmpeg frame, and null (temp dir removed) for a non-image |
+| S8 | Pre-launch SHA-256 check | Debug and Release DLLs embed the SHA-256 of `bin/mxkiro-bridge` (`grep -a -c` 1 each); `build-release.sh` checks it in the Release output and in the packed `.lplug4` |
+| S9 | Hardened-runtime gate: scratch slices signed exactly like the release (`-i dev.kirocan.mxkiro-bridge -o runtime --entitlements`), S4 matrix under Rosetta (x86_64) and arm64 | Both `flags=0x10002(adhoc,runtime)`, both passed every S4 row; the runtime is kept |
+| S10 | Release signature checks | `build-release.sh` fails unless both slices show `Identifier=dev.kirocan.mxkiro-bridge` and `flags=0x10002(adhoc,runtime)` (or `0x10000(runtime)` with Developer ID); the 1.8.1 package build passed them |

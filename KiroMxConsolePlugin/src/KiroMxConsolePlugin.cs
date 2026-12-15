@@ -121,6 +121,13 @@ namespace Loupedeck.KiroMxConsolePlugin
                     PluginLog.Warning("Bridge binary not found in any known location");
                     return "the bridge program is missing from the plugin";
                 }
+
+                var integrity = BridgeIntegrity.Check(bridgePath);
+                if (integrity != null)
+                {
+                    PluginLog.Warning($"Not starting the bridge: {integrity}");
+                    return integrity;
+                }
                 var startInfo = new ProcessStartInfo
                 {
                     FileName = bridgePath,

@@ -23,18 +23,21 @@ export const QR_PAYLOAD_MODE: 'shortcut' | 'url' = 'shortcut';
 /** Name of the published iOS Shortcut that uploads the capture. */
 export const UPLOAD_SHORTCUT_NAME = 'Kiro Record';
 
-/** Short enough to be typed by hand when the QR cannot be shown. */
-export const UPLOAD_TOKEN_LENGTH = 6;
+/**
+ * 16 base32 characters = 80 bits. Still typeable from the notification when the
+ * QR cannot be shown; the Mac confirmation, not the token, is the main guard.
+ */
+export const UPLOAD_TOKEN_LENGTH = 16;
 
 // Base32 without look-alike characters, so a typed fallback token is unambiguous.
 const TOKEN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
-const SCUTIL = '/usr/sbin/scutil';
+const ROUTE = '/sbin/route';
 const OPEN = '/usr/bin/open';
 
 export class NetworkIdentityUnavailable extends Error {
   constructor() {
-    super('No LocalHostName and no LAN IPv4 address available for the upload URL');
+    super('No active network interface with an IPv4 address');
     this.name = 'NetworkIdentityUnavailable';
   }
 }
@@ -56,32 +59,31 @@ export function mintUploadToken(): string {
   return token;
 }
 
+// Default-route interfaces an iPhone on the same Wi-Fi/LAN cannot reach directly.
+const NON_LAN_INTERFACE = /^(utun|bridge|awdl|llw|lo)/;
 /**
- * Host the iPhone should reach us on: the Bonjour `.local` name when macOS has
- * one, otherwise a LAN IPv4 address.
+ * IPv4 address the receiver binds to and the QR carries: the address of the
+ * interface on the default route, or, when that is a tunnel/virtual interface
+ * or has no IPv4, the first `en*` interface (by name) with a non-internal IPv4.
  */
-export async function resolveReceiverHost(): Promise<string> {
-  const localHostName = await readLocalHostName();
-  if (localHostName) return `${localHostName}.local`;
-
-  const [address] = listLanIpv4Addresses();
-  if (address) return address;
-
-  throw new NetworkIdentityUnavailable();
-}
-
-/** Non-internal IPv4 addresses, ordered numerically by octet. */
-export function listLanIpv4Addresses(): string[] {
-  const addresses: string[] = [];
+export async function resolveReceiverAddress(): Promise<string> {
   const interfaces = networkInterfaces();
-  for (const name of Object.keys(interfaces)) {
+  const ipv4Of = (name: string): string | null => {
     for (const iface of interfaces[name] || []) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        addresses.push(iface.address);
-      }
+      if (iface.family === 'IPv4' && !iface.internal) return iface.address;
     }
+    return null;
+  };
+  const defaultInterface = await readDefaultRouteInterface();
+  if (defaultInterface && !NON_LAN_INTERFACE.test(defaultInterface)) {
+    const address = ipv4Of(defaultInterface);
+    if (address) return address;
   }
-  return addresses.sort(compareIpv4);
+  for (const name of Object.keys(interfaces).filter((n) => /^en\d+$/.test(n)).sort()) {
+    const address = ipv4Of(name);
+    if (address) return address;
+  }
+  throw new NetworkIdentityUnavailable();
 }
 
 export function buildUploadUrl(host: string, port: number, token: string): string {
@@ -142,24 +144,13 @@ export async function removeQrArtifact(path: string): Promise<void> {
   await rm(dirname(path), { recursive: true, force: true });
 }
 
-async function readLocalHostName(): Promise<string | null> {
+async function readDefaultRouteInterface(): Promise<string | null> {
   const stdout = await new Promise<string>((resolve) => {
-    execFile(SCUTIL, ['--get', 'LocalHostName'], { timeout: 5_000 }, (error, out) => {
+    execFile(ROUTE, ['-n', 'get', 'default'], { timeout: 5_000 }, (error, out) => {
       resolve(error ? '' : out);
     });
   });
 
-  const name = stdout.trim().replace(/\.$/, '');
-  if (!/^[A-Za-z0-9-]{1,63}$/.test(name)) return null;
-  return name.toLowerCase();
-}
-
-function compareIpv4(a: string, b: string): number {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
-  for (let i = 0; i < 4; i++) {
-    const diff = (left[i] ?? 0) - (right[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
+  const match = /^\s*interface:\s*(\S+)\s*$/m.exec(stdout);
+  return match ? match[1]! : null;
 }

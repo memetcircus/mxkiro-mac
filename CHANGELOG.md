@@ -1,7 +1,15 @@
 # Changelog
 ## v1.8.1 — Security fixes
-Answers the Logitech Marketplace security review of 1.7.1. Nothing changes for the user: every key sends the same keystrokes as in 1.8.
+Answers the Logitech Marketplace security review of 1.7.1. Every key sends the same keystrokes as in 1.8. The one visible change: an iPhone upload is pasted into Kiro only after you confirm it on the Mac.
 ### Security
+**iPhone Record: active network only, and nothing reaches Kiro without your OK**
+- The upload receiver on port 9849 listened on all interfaces (`0.0.0.0`). 1.8.1 binds only the IPv4 address of the Mac's active network (the interface on the default route, or the first `en*` interface with an address when the default route is a VPN or virtual interface), still only for the 60 seconds after a press. The QR code and the notification carry that address: `http://<mac-ip>:9849/u/<token>`. The `.local` name is no longer used.
+- The one-time token is 16 base32 characters (80 bits) instead of 6. The notification shows the full upload URL for the typed fallback.
+- After an upload arrives the receiver closes, and the Mac asks first: a "Kirocan iPhone Upload" dialog shows the sender's IP address, Photo or Video, the size and a preview (the photo, or the first frame of the video). **Discard** is the default button. Discard, Escape and the 60-second timeout delete the file and any extracted frames at once, and nothing is pasted. Only **Paste into Kiro** attaches it to the Kiro chat input. The dialog comes to the front through System Events only when Logi Plugin Service may already control it; Kirocan never asks for that permission.
+- Unchanged: constant-time token comparison, the 60-second window, closing after 5 invalid requests, the magic-byte check and the 10 MB photo / 50 MB video caps.
+**Bridge program identity**
+- The bundled Bridge is signed with the identifier `dev.kirocan.mxkiro-bridge` (instead of the generated `mxkiro-bridge-arm64-<hash>` style) and with the hardened runtime, still ad hoc. It gets only the two JIT entitlements its JavaScript engine needs (`allow-jit`, `allow-unsigned-executable-memory`).
+- The plugin carries the SHA-256 of the Bridge it was built with and checks the file right before it starts it. On a mismatch it does not start the Bridge: the keys show **Bridge failed / Press to retry** and Options+ names the reason ("the bridge program does not match this plugin build").
 **No shell between the Bridge and AppleScript**
 - The Bridge sent its keystrokes and dialogs by building a shell command line, `osascript -e '<script>'`. In two places (keyboard shortcuts and the Ask Kiro copy) the script went in without shell escaping, so a single quote in a shortcut would have ended the shell string and run the rest as a shell command. No route set a shortcut from outside: the Bridge only ever sends its own four built-in shortcuts (Cmd+L, Cmd+T, Cmd+I, Cmd+Shift+R).
 - 1.8.1 starts `/usr/bin/osascript` with `execFile` and the script as one argument, so no shell is involved anywhere. `pbpaste`, `sips`, `screencapture`, `ffprobe` and `ffmpeg` are started the same way, with file paths as separate arguments.
@@ -11,6 +19,8 @@ Answers the Logitech Marketplace security review of 1.7.1. Nothing changes for t
 - 1.7.1 and earlier switched off the macOS floating screenshot thumbnail at every Bridge start and never switched it back. 1.8 already stopped doing this, and 1.8.1 does not touch the setting either. To restore the macOS default, run `defaults delete com.apple.screencapture show-thumbnail`.
 ### Build
 - `KIROCAN_OUTPUT=<path> ./scripts/build-release.sh` writes the package to another path, so a package already submitted is not overwritten.
+- `scripts/build-release.sh` fails unless both Bridge slices carry the identifier and `(adhoc,runtime)`, and unless the plugin DLL embeds the SHA-256 of the Bridge next to it, both in the Release output and in the packed `.lplug4`.
+- Optional Developer ID signing and notarization, driven by the environment only: `KIROCAN_SIGN_IDENTITY` (codesign identity) and `KIROCAN_NOTARY_PROFILE` (a keychain profile made with `xcrun notarytool store-credentials`). No credentials live in the repo. 1.8.1 is built without them.
 
 ## v1.8 — Christmas Edition
 

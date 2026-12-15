@@ -123,7 +123,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         /// True only when System Events may already be controlled. If it is not running it is
         /// started in the background first (open -g needs no permission) and asked again.
         /// </summary>
-        private static Boolean SystemEventsAllowed()
+        internal static Boolean SystemEventsAllowed()
         {
             try
             {

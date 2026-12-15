@@ -85,7 +85,7 @@ Nothing, except while you are sending a capture from your iPhone.
 
 - **Control port (9848)** — bound to `127.0.0.1` only, so no other device can reach it. Every request must carry the random per-launch token the Bridge writes to `~/.kiro-mx/bridge-token` (mode `0600`); requests carrying a browser `Origin` header or a non-loopback `Host` header are rejected, state-changing calls are `POST`, and buttons send fixed prompt ids rather than free text.
 - **No WebSocket port** — the WebSocket server the Bridge used to run has been removed entirely.
-- **iPhone upload receiver (9849)** — the only network-reachable port, open only while the iPhone Record button is waiting: it closes after one upload or 60 seconds. The URL carries a one-time token (`http://<your-mac>.local:9849/u/<token>`) shown to your iPhone as a QR code, other paths are refused, and the uploaded file's leading bytes are validated as a real image or video (10 MB photo / 50 MB video cap).
+- **iPhone upload receiver (9849)** — the only network-reachable port, open only while the iPhone Record button is waiting: it closes after one upload or 60 seconds. It listens only on the Mac's active network address. The URL carries a one-time 16-character token (`http://<mac-ip>:9849/u/<token>`) shown to your iPhone as a QR code, other paths are refused, and the uploaded file's leading bytes are validated as a real image or video (10 MB photo / 50 MB video cap). Each upload is pasted only after you confirm it on the Mac (sender IP, type, size, preview); **Discard** is the default and deletes the file.
 
 ## Verify Bridge is Running
 

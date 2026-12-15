@@ -11,6 +11,8 @@ const MAX_INVALID_REQUESTS = 5;
 
 export interface ReceiverOptions {
   port: number;
+  /** Single interface address to bind (the active Wi-Fi/LAN IPv4), never 0.0.0.0. */
+  host: string;
   timeoutMs: number;
   savePath: string;
   /** One-time token that forms the only accepted upload path: /u/<token>. */
@@ -23,6 +25,11 @@ export interface ReceiverResult {
   success: boolean;
   filePath?: string;
   error?: string;
+  /** Sender address of the accepted upload, IPv4-mapped prefix removed. */
+  remoteAddress?: string;
+  isVideo?: boolean;
+  /** Size of the saved media in bytes. */
+  size?: number;
 }
 
 /**
@@ -164,7 +171,8 @@ export class PhotoReceiver {
         res.end(JSON.stringify({ ok: true, size: mediaBuffer.length, type: isVideo ? 'video' : 'image' }));
 
         console.log(`📱 Media received: ${mediaBuffer.length} bytes (${isVideo ? 'video' : 'image'}) from ${req.socket.remoteAddress}`);
-        done({ success: true, filePath: finalPath });
+        const remoteAddress = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+        done({ success: true, filePath: finalPath, remoteAddress, isVideo, size: mediaBuffer.length });
       });
 
       // Timeout
@@ -179,8 +187,8 @@ export class PhotoReceiver {
         done({ success: false, error: `Server error: ${err.message}` });
       });
 
-      this.server.listen(options.port, '0.0.0.0', () => {
-        console.log(`📱 Photo receiver listening on port ${options.port}`);
+      this.server.listen(options.port, options.host, () => {
+        console.log(`📱 Photo receiver listening on ${options.host}:${options.port}`);
       });
     });
   }

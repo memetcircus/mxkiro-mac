@@ -504,8 +504,8 @@ httpServer.onAskKiro(() => {
   });
 });
 
-httpServer.onIPhoneCamera(() => {
-  void shortcuts.iPhoneCameraToChat().catch((error: Error) => {
+httpServer.onIPhoneCamera((frontmost) => {
+  void shortcuts.iPhoneCameraToChat(frontmost).catch((error: Error) => {
     console.error('❌ iPhone camera failed:', error.message);
   });
 });

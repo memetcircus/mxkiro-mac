@@ -35,7 +35,7 @@ export class HttpServer {
   private terminalToChatHandler: (() => void) | null = null;
   private screenRecordHandler: (() => void) | null = null;
   private askKiroHandler: (() => void) | null = null;
-  private iPhoneCameraHandler: (() => void) | null = null;
+  private iPhoneCameraHandler: ((frontmost: boolean) => void) | null = null;
   private iPhoneCameraListeningGetter: (() => boolean) | null = null;
   private mediaCount: number = 0;
   private mediaLimit: number = 100;
@@ -96,7 +96,8 @@ export class HttpServer {
     this.askKiroHandler = handler;
   }
 
-  onIPhoneCamera(handler: () => void): void {
+  /** `frontmost` is true when the plugin found System Events already allowed. */
+  onIPhoneCamera(handler: (frontmost: boolean) => void): void {
     this.iPhoneCameraHandler = handler;
   }
 
@@ -343,7 +344,8 @@ export class HttpServer {
           this.sendJson(res, 200, { ok: false, error: 'already listening' });
           return;
         }
-        this.iPhoneCameraHandler?.();
+        // Only the exact value 1 counts; it only changes how the confirmation is brought to the front.
+        this.iPhoneCameraHandler?.(url.searchParams.get('frontmost') === '1');
         console.log('📱 iPhone camera requested');
         this.sendJson(res, 200, { ok: true, state: 'listening' });
         return;

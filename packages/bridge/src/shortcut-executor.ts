@@ -1,6 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
-import { platform } from 'node:os';
-import { unlinkSync, existsSync } from 'node:fs';
+import { platform, tmpdir } from 'node:os';
+import { unlinkSync, existsSync, rmSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, PhotoReceiver } from './photo-receiver.js';
 import {
@@ -9,7 +11,7 @@ import {
   mintUploadToken,
   presentQrPng,
   removeQrArtifact,
-  resolveReceiverHost,
+  resolveReceiverAddress,
   scheduleQrCleanup,
   writeQrPng,
 } from './qr-setup.js';
@@ -22,6 +24,9 @@ const OSASCRIPT = '/usr/bin/osascript';
 const PBPASTE = '/usr/bin/pbpaste';
 const SIPS = '/usr/bin/sips';
 const SCREENCAPTURE = '/usr/sbin/screencapture';
+/** Where frames of an iPhone video are extracted before the confirmation. */
+const IPHONE_FRAMES_DIR = '/tmp/kiro-iphone-frames';
+const UPLOAD_PASTE_BUTTON = 'Paste into Kiro';
 
 type OsascriptCallback = (error: Error | null, stdout: string, stderr: string) => void;
 
@@ -936,14 +941,17 @@ se.keystroke('v', {using: 'command down'});
    */
   private photoReceiver = new PhotoReceiver();
 
+  /** True while the Mac confirmation for a received upload is open (or being prepared). */
+  private confirming = false;
+
   isIPhoneCameraListening(): boolean {
-    return this.photoReceiver.isListening();
+    return this.photoReceiver.isListening() || this.confirming;
   }
 
-  async iPhoneCameraToChat(): Promise<void> {
+  async iPhoneCameraToChat(frontmost = false): Promise<void> {
     if (platform() !== 'darwin') return;
 
-    if (this.photoReceiver.isListening()) {
+    if (this.isIPhoneCameraListening()) {
       console.log('📱 Already waiting for iPhone media, ignoring');
       return;
     }
@@ -956,14 +964,14 @@ se.keystroke('v', {using: 'command down'});
 
     let host: string;
     try {
-      host = await resolveReceiverHost();
+      host = await resolveReceiverAddress();
     } catch (error: any) {
       await this.showNotification('📱 iPhone Camera', error?.message || 'No network address available', true);
       return;
     }
 
     const uploadUrl = buildUploadUrl(host, port, uploadToken);
-    const window = `Port ${port} is open to your local network for 60 seconds and accepts exactly one upload.`;
+    const window = `Port ${port} is open on ${host} for 60 seconds and accepts exactly one upload.`;
 
     // Disclosure: the user sees what is opened, for how long, and how often it fires.
     let qrPath: string | null = null;
@@ -971,7 +979,7 @@ se.keystroke('v', {using: 'command down'});
       qrPath = await writeQrPng(buildQrPayload(uploadUrl));
       await presentQrPng(qrPath);
       scheduleQrCleanup(qrPath);
-      await this.showNotification('📱 iPhone Camera', `Scan the QR code that just opened. ${window}`, false);
+      await this.showNotification('📱 iPhone Camera', `Scan the QR code that just opened (${uploadUrl}). ${window}`, false);
     } catch (error: any) {
       // Headless fallback: no QR, so hand the user the full URL and the token.
       if (qrPath) {
@@ -983,6 +991,7 @@ se.keystroke('v', {using: 'command down'});
 
     const result = await this.photoReceiver.start({
       port,
+      host,
       timeoutMs: 60_000,
       savePath,
       uploadToken,
@@ -996,26 +1005,135 @@ se.keystroke('v', {using: 'command down'});
     }
 
     const filePath = result.filePath!;
-    const isVideo = filePath.endsWith('.mp4') || filePath.endsWith('.mov');
+    const isVideo = result.isVideo ?? (filePath.endsWith('.mp4') || filePath.endsWith('.mov'));
+    const remoteAddress = result.remoteAddress || 'an unknown address';
 
-    if (isVideo) {
-      await this.showNotification('📱 iPhone Camera', 'Video received! Extracting frames...', false);
-      await this.processVideoToChat(filePath);
-    } else {
-      await this.showNotification('📱 iPhone Camera', 'Photo received!', false);
-      await this.pasteFileIntoKiroChat(filePath);
-      setTimeout(() => { try { if (existsSync(filePath)) unlinkSync(filePath); } catch {} }, 5000);
+    // Nothing reaches Kiro until the user approves on the Mac; reject is the default.
+    this.confirming = true;
+    try {
+      let frames: string[] = [];
+      let previewSource = filePath;
+      if (isVideo) {
+        await this.showNotification('📱 iPhone Camera', 'Video received! Extracting frames...', false);
+        try {
+          frames = await this.extractVideoFrames(filePath);
+        } catch (error) {
+          this.discardIPhoneMedia(filePath);
+          throw error;
+        }
+        if (frames.length === 0) {
+          this.discardIPhoneMedia(filePath);
+          return;
+        }
+        previewSource = frames[0]!;
+      } else {
+        await this.showNotification('📱 iPhone Camera', 'Photo received!', false);
+      }
+      const iconPath = await this.buildPreviewIcon(previewSource);
+      let approved: boolean;
+      try {
+        approved = await this.confirmUpload({ remoteAddress, isVideo, size: result.size ?? 0, iconPath, frontmost });
+      } finally {
+        if (iconPath) await rm(dirname(iconPath), { recursive: true, force: true }).catch(() => {});
+      }
+      if (!approved) {
+        this.discardIPhoneMedia(filePath);
+        console.log(`📱 Upload from ${remoteAddress} discarded`);
+        await this.showNotification('📱 iPhone Camera', `Discarded the upload from ${remoteAddress}.`, false);
+        return;
+      }
+      if (isVideo) {
+        await this.pasteVideoFrames(frames, filePath);
+      } else {
+        await this.pasteFileIntoKiroChat(filePath);
+        setTimeout(() => { try { if (existsSync(filePath)) unlinkSync(filePath); } catch {} }, 5000);
+      }
+    } finally {
+      this.confirming = false;
+    }
+  }
+
+  /** Delete a received upload and any frames extracted from it, right away. */
+  private discardIPhoneMedia(filePath: string): void {
+    try { if (existsSync(filePath)) unlinkSync(filePath); } catch {}
+    try { rmSync(IPHONE_FRAMES_DIR, { recursive: true, force: true }); } catch {}
+  }
+
+  /**
+   * Temporary 256x256 .icns of the image for the confirmation dialog
+   * (`display dialog … with icon` takes an .icns file). Null when sips fails.
+   */
+  private async buildPreviewIcon(src: string): Promise<string | null> {
+    let dir: string | null = null;
+    try {
+      dir = await mkdtemp(join(tmpdir(), 'kirocan-preview-'));
+      const tmpPng = join(dir, 'preview.png');
+      const icnsPath = join(dir, 'preview.icns');
+      const sips = (args: string[]) => new Promise<void>((resolve, reject) => {
+        execFile(SIPS, args, { timeout: 15000 }, (error) => {
+          if (error) reject(error); else resolve();
+        });
+      });
+      await sips(['-Z', '256', '--padToHeightWidth', '256', '256', src, '--out', tmpPng]);
+      await sips(['-s', 'format', 'icns', tmpPng, '--out', icnsPath]);
+      return icnsPath;
+    } catch (error: any) {
+      console.warn(`📱 Preview not available: ${error?.message || error}`);
+      if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
+      return null;
     }
   }
 
   /**
-   * Process video: extract frames with ffmpeg (1fps, max 8), paste into Kiro.
+   * Ask on the Mac whether the received upload may be pasted into Kiro. True only
+   * for "Paste into Kiro"; Discard, Escape, the 60 s give-up and any error are false.
+   */
+  private confirmUpload(info: { remoteAddress: string; isVideo: boolean; size: number; iconPath: string | null; frontmost: boolean }): Promise<boolean> {
+    const lines = [
+      `Upload from ${info.remoteAddress}`,
+      `${info.isVideo ? 'Video' : 'Photo'}, ${(info.size / (1024 * 1024)).toFixed(1)} MB`,
+      'Paste only if your iPhone said "Sent to Kiro".',
+    ];
+    if (!info.iconPath) lines.push('Preview not available.');
+    const icon = info.iconPath ? `with icon (POSIX file ${appleScriptString(info.iconPath)})` : 'with icon caution';
+    const dialog = `display dialog ${appleScriptString(lines.join('\n'))} with title "Kirocan iPhone Upload" ` +
+      `buttons {"Discard", "${UPLOAD_PASTE_BUTTON}"} default button "Discard" cancel button "Discard" ${icon} giving up after 60`;
+    // With System Events already allowed (checked by the plugin without a prompt),
+    // it brings the dialog to the front; if it cannot be used, fall back to the plain dialog.
+    const body = info.frontmost
+      ? [
+          'try',
+          'with timeout of 90 seconds',
+          'tell application "System Events"',
+          'activate',
+          `set r to ${dialog}`,
+          'end tell',
+          'end timeout',
+          'on error errText number errNum',
+          'if errNum is -128 then error number -128',
+          'if errNum is -1712 then return "GAVE_UP"',
+          'if errNum is not in {-1743, -1744, -600, -10004} then error errText number errNum',
+          'activate',
+          `set r to ${dialog}`,
+          'end try',
+        ]
+      : ['activate', `set r to ${dialog}`];
+    const script = [...body, 'if gave up of r then return "GAVE_UP"', 'return button returned of r'].join('\n');
+    return new Promise((resolve) => {
+      runOsascript(script, { timeout: 100000 }, (error, stdout) => {
+        resolve(!error && stdout.trim() === UPLOAD_PASTE_BUTTON);
+      });
+    });
+  }
+
+  /**
+   * Extract video frames with ffmpeg (1fps, max 8).
    * Frames keep the orientation the camera recorded; ffmpeg already honours the
    * video's rotation metadata, so we never transpose it ourselves.
    */
-  private async processVideoToChat(videoPath: string): Promise<void> {
+  private async extractVideoFrames(videoPath: string): Promise<string[]> {
     const { mkdirSync, readdirSync, rmSync } = await import('node:fs');
-    const framesDir = '/tmp/kiro-iphone-frames';
+    const framesDir = IPHONE_FRAMES_DIR;
 
     if (existsSync(framesDir)) { rmSync(framesDir, { recursive: true }); }
     mkdirSync(framesDir, { recursive: true });
@@ -1042,7 +1160,7 @@ se.keystroke('v', {using: 'command down'});
 
     if (frames.length === 0) {
       await this.showNotification('📱 iPhone Camera', 'No frames extracted', true);
-      return;
+      return [];
     }
 
     // Cap at 8 frames — evenly distributed (always include first and last)
@@ -1056,6 +1174,13 @@ se.keystroke('v', {using: 'command down'});
       frames = selected;
       console.log(`📱 Capped to 8 frames (from ${readdirSync(framesDir).filter(f => f.endsWith('.jpg')).length})`);
     }
+
+    return frames;
+  }
+
+  /** Paste extracted frames into Kiro chat, then remove them and the video. */
+  private async pasteVideoFrames(frames: string[], videoPath: string): Promise<void> {
+    const framesDir = IPHONE_FRAMES_DIR;
 
     console.log(`📱 Sending ${frames.length} frames to Kiro`);
 

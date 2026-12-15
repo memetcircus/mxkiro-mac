@@ -1,6 +1,7 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
+    using System.Threading.Tasks;
 
     /// <summary>
     /// MX Console button that triggers iPhone camera → Kiro chat flow.
@@ -16,7 +17,13 @@ namespace Loupedeck.KiroMxConsolePlugin
 
         protected override void RunCommand(String actionParameter)
         {
-            _ = Bridge.PostAsync("/iphone-camera");
+            // The no-prompt Automation check decides how the Bridge brings its upload
+            // confirmation to the front; it may start System Events, so keep it off the key thread.
+            _ = Task.Run(async () =>
+            {
+                var front = ConsentDialog.SystemEventsAllowed();
+                await Bridge.PostAsync(front ? "/iphone-camera?frontmost=1" : "/iphone-camera");
+            });
             PluginLog.Info("📱 iPhone camera to chat requested");
         }
 

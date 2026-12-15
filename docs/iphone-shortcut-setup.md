@@ -10,15 +10,16 @@ The upload URL is generated fresh on every button press and is valid for one upl
 2. A QR code opens in **Preview** on your Mac.
 3. Point the **iPhone camera** at it and tap the notification that appears.
 4. iOS launches the **"Kiro Record"** Shortcut with the upload URL as its Shortcut Input.
-5. Capture the photo/video. It uploads to your Mac and is pasted into the Kiro chat input.
-6. Type your prompt in Kiro and press Enter.
+5. Capture the photo/video. It uploads to your Mac, and the receiver closes.
+6. Confirm on the Mac: a **Kirocan iPhone Upload** dialog shows the sender's IP address, Photo or Video, the size and a preview. Click **Paste into Kiro** to attach it to the Kiro chat input, or **Discard** (the default) to delete it.
+7. Type your prompt in Kiro and press Enter.
 
 Because the URL is single-use, you scan the QR code again for every capture. You have 60 seconds from the button press to finish the upload.
 
 ## Prerequisites
 
 - iPhone with iOS 16+ (Shortcuts app built-in)
-- Mac and iPhone on the **same Wi-Fi network**
+- Mac and iPhone on the **same Wi-Fi network**, the one the Mac currently uses (its active network)
 - Kirocan plugin installed (the Bridge starts with it); for development, `npx tsx packages/bridge/src/index.ts`
 - `ffmpeg` on the Mac for video frame extraction (`brew install ffmpeg`)
 
@@ -67,14 +68,14 @@ The name must match "Kiro Record" — the QR code encodes a `shortcuts://run-sho
 
 ## Step 2: If the camera scan does not launch Shortcuts
 
-Some iOS camera/scanner setups will not follow a `shortcuts://` link. The upload URL always ends in a **6-character token** (for example `K7M2QT`), short enough to type by hand. The alphabet avoids look-alike characters, so there is no `0`, `1`, `8` or `9` to confuse.
+Some iOS camera/scanner setups will not follow a `shortcuts://` link. The upload URL always ends in a **16-character token** (for example `K7M2QTXA4PZRHW6B`). It is longer than before, but it can still be typed by hand. The alphabet avoids look-alike characters, so there is no `0`, `1`, `8` or `9` to confuse.
 
 To use it:
 
 1. Run the "Kiro Record" Shortcut manually from the Home Screen, widget or Action Button.
-2. When it asks for input, type `http://<your-mac>.local:9849/u/<TOKEN>`.
+2. When it asks for input, type the upload URL `http://<mac-ip>:9849/u/<TOKEN>`, for example `http://192.168.1.23:9849/u/K7M2QTXA4PZRHW6B`.
 
-Where to read the token: your scanner usually shows the scanned link as text, and the URL is the part after `input=text:`. If your Mac could not open Preview at all, the macOS notification instead prints the full upload URL and the token directly.
+Where to read it: the macOS notification shown at the button press prints the full upload URL. Your scanner usually shows the scanned link as text too, and the URL is the part after `input=text:`.
 
 A token is only valid for the 60-second window of the button press it belongs to.
 
@@ -107,16 +108,18 @@ If you accidentally clicked "Deny":
 - Only `POST` to the exact one-time path `/u/<token>`; every other path returns 404 and repeated bad requests close the receiver.
 - Only `image/*`, `video/*` or `multipart/form-data` bodies, and the file's leading bytes must match a real image or video signature.
 - Maximum 10 MB for a photo, 50 MB for a video.
+- Only on the IPv4 address of the Mac's active network (the one the QR code shows), never on every interface.
 - One successful upload, then the receiver shuts down. It also shuts down after 60 seconds.
+- Nothing is pasted until you click **Paste into Kiro** in the confirmation on the Mac. **Discard**, Escape or letting the dialog wait 60 seconds deletes the file.
 
 ## Troubleshooting
 
 ### Scanning the QR code does nothing
 - Use the built-in Camera app (or Control Center's Code Scanner) and tap the banner it shows.
-- If iOS refuses to open the Shortcuts link, use the typed 6-character token fallback above.
+- If iOS refuses to open the Shortcuts link, use the typed URL fallback above.
 
 ### "Connection refused" on iPhone
-- Check Mac and iPhone are on the same Wi-Fi network
+- The iPhone must be on the Mac's active network: the receiver listens only on the address in the QR code. If the Mac uses Ethernet and the iPhone a different Wi-Fi, or a VPN is in the way, the upload cannot connect
 - Check the Bridge is running: `curl -s -H "X-Kirocan-Token: $(cat ~/.kiro-mx/bridge-token)" http://127.0.0.1:9848/health`
 - Check macOS firewall allows node
 
@@ -126,6 +129,11 @@ If you accidentally clicked "Deny":
 ### "Timed out" notification on Mac
 - You have 60 seconds to capture and upload after pressing the button
 - Press the button again to start a new window
+
+### Nothing pasted
+
+- The confirmation on the Mac was discarded, closed or left for 60 seconds; the file was deleted. Press the button again.
+- The dialog may be behind other windows when Logi Plugin Service may not control System Events. Look for **Kirocan iPhone Upload** in the Dock or with Cmd+Tab.
 
 ### Media doesn't appear in Kiro
 - Make sure Kiro IDE is running
