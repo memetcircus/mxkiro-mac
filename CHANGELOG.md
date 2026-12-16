@@ -1,4 +1,20 @@
 # Changelog
+## v1.9 — Default key layout
+A new install gets the full Kirocan keypad layout on its own instead of 27 keys assigned by hand. 1.8.1's security surface and everything else is unchanged; the Bridge source did not change.
+### Changed
+**Kirocan is an application plugin for Kiro IDE**
+- The plugin now declares `HasApplication` and binds to Kiro IDE by its bundle id `dev.kiro.desktop`. Logi Options+ shows it as the application **Kirocan for Mac**, used whenever Kiro is in front. It does not declare `ActivatesApplication`, so it stays a universal plugin.
+- Kirocan actions stay usable in every profile, not only with Kiro in front. Ask Kiro on your Logi default profile keeps working with another app such as Chrome in front.
+**Bundled keypad profile**
+- The package carries `profiles/DefaultProfile70mac.lp5`, the README "LCD Button Layout" on three pages: snippets and controls, utility (Ask Kiro deliberately not on it), prompts. Logi Plugin Service uses it only when it creates the Kirocan for Mac application, so a first install opens Kiro with every key in place and the walking ghost aligned on pages 1 and 3. It never overwrites an existing profile.
+- The profile holds no per-key icon overrides (`ActionIcons`), so the ghost and the Christmas faces keep working.
+### Upgrading
+- Existing profiles are not changed. Options+ then lists your manual **Kiro** application and **Kirocan for Mac**. Kirocan for Mac is used while Kiro is in front and starts with the bundled layout; the manual entry and its layout are kept, unused, and you can remove it yourself.
+- To move your own layout over: manual Kiro → three dots → **Export profile**, then Kirocan for Mac → **Import profile**. To get the default layout again: Kirocan for Mac → three dots → **Add profile** (not **Add empty profile**).
+- With Kiro in front, the Dialpad and Actions Ring show the empty Kirocan for Mac entry; assign actions there if you want them in Kiro.
+### Build
+- `scripts/default-profile` (net10.0 tool) turns the Options+ export `assets/DefaultProfile70mac.lp5` into the bundled profile (`make`): it points the profile at the plugin's application `@_kiromxconsole` instead of the manual `dev.kiro.desktop` entry, which would otherwise receive it.
+- `scripts/build-release.sh` fails unless the package contains `profiles/DefaultProfile70mac.lp5`, it parses, it names only `@_kiromxconsole`, every action it references is a public class in the built DLL, every animated key sits on its ghost tile, and it has no `ActionIcons` (`check`). All earlier checks stay.
 ## v1.8.1 — Security fixes
 Answers the Logitech Marketplace security review of 1.7.1. Every key sends the same keystrokes as in 1.8. The one visible change: an iPhone upload is pasted into Kiro only after you confirm it on the Mac.
 ### Security

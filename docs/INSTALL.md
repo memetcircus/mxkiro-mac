@@ -18,11 +18,23 @@ On first button press, macOS will ask "node wants access" → **Click "Allow"**.
   <img src="../assets/node_permission.png" alt="Allow node to control System Events" width="400">
 </p>
 
-## Step 3 — Assign Buttons
+## Step 3 — Open Kiro
 
-Open Logi Options+ → your MX Creative Console → Actions tab → drag buttons from the **Kirocan for Mac** category.
+Bring Kiro to the front. The keypad switches to the **Kirocan for Mac** application in Logi Options+, which comes with the full Kirocan layout on three pages. You do not need to assign the keys yourself.
+
+Kirocan actions also work in every other profile. Assign **Ask Kiro** on your Logi **default profile** (Options+ → your MX Creative Console → Actions tab → **Kirocan for Mac** category), so it is there while another app such as Chrome is in front.
+
+With Kiro in front, the Dialpad and Actions Ring show the empty Kirocan for Mac entry; assign actions there if you want them in Kiro.
 
 **Done.** Bridge runs automatically whenever the plugin is loaded.
+
+## Upgrading from 1.8.1 or older
+
+After updating, Logi Options+ lists your manual **Kiro** application and **Kirocan for Mac**. Kirocan for Mac is used whenever Kiro is in front and starts with the bundled layout. The manual entry and its layout are kept, unused; you can remove it yourself.
+
+- Keep your own layout: manual Kiro entry → three dots → **Export profile**, then Kirocan for Mac → three dots → **Import profile**.
+- Default layout again: Kirocan for Mac → three dots → **Add profile** (not **Add empty profile**).
+- Actions on your default profile, such as Ask Kiro, keep working.
 
 ## Upgrading from 1.6 or older
 

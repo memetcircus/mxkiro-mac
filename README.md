@@ -71,13 +71,29 @@ On first button press, macOS asks for permissions. **Click "Allow"** — this en
   <img src="assets/node_permission.png" alt="Allow node to control System Events" width="400">
 </p>
 
-**Step 3 — Assign buttons**
+**Step 3 — Open Kiro**
 
-Open Logi Options+ → your MX Creative Console → Actions tab → drag actions from the **Kirocan for Mac** category onto your buttons.
+Bring Kiro to the front. The keypad switches to the **Kirocan for Mac** application in Logi Options+, which comes with the full Kirocan layout on three pages ([LCD Button Layout](#lcd-button-layout-recommended)). You do not need to assign the keys yourself.
+
+Kirocan actions also work in every other profile. Assign **Ask Kiro** on your Logi **default profile** (Options+ → your MX Creative Console → Actions tab → **Kirocan for Mac** category), so it is there while another app such as Chrome is in front.
+
+With Kiro in front, the Dialpad and Actions Ring show the empty Kirocan for Mac entry; assign actions there if you want them in Kiro.
 
 **Done.** Press any button and Kiro responds — no setup scripts.
 
 > Optional: iPhone Record needs `ffmpeg` (`brew install ffmpeg`) and a one-time iPhone Shortcut. See [iPhone Record Setup](#iphone-record-setup-optional).
+
+### Upgrading from 1.8.1 or older
+
+Install 1.9 over your current version as usual. None of your existing profiles is changed. After updating, Logi Options+ lists two Kiro entries: your manual **Kiro** application and **Kirocan for Mac**, which the plugin adds.
+
+- Kirocan's own entry is used whenever Kiro is in front. It starts with the bundled three-page layout.
+- Your manual Kiro entry and its layout are kept but no longer used. You can remove it yourself.
+- To keep your own layout: in the manual Kiro entry, three dots → **Export profile**; then in Kirocan for Mac, three dots → **Import profile**.
+- To get the default layout again later: in Kirocan for Mac, three dots → **Add profile** (not **Add empty profile**).
+- With Kiro in front, the Dialpad and Actions Ring show the empty Kirocan for Mac entry; assign actions there if you want them in Kiro.
+
+Actions you assigned on your default profile, such as Ask Kiro, keep working.
 
 ### Upgrading from 1.6 or older
 
@@ -160,6 +176,8 @@ pkill -f LogiPluginService; sleep 4; open -a logioptionsplus
 The build creates a `.link` file so Logi Plugin Service loads from the build output, and embeds the compiled Bridge binary and the ghost sprite tiles — no LaunchAgent or terminal process needed. Use `SKIP_PLUGIN_LINK=1 ./scripts/build-release.sh` to build without the `.link` file and reload, for example on a Mac that has the packaged plugin installed. Then assign actions in Logi Options+ under the **Kirocan for Mac** category.
 
 ## LCD Button Layout (Recommended)
+
+This is the layout the plugin ships as its default profile, so a new install gets it automatically. The order only matters if you rearrange keys yourself.
 
 **Page 1 — Snippets & Controls (9 buttons, animated):**
 
