@@ -139,26 +139,27 @@ Logitech's security review of 1.7.1 reported one medium and three low findings. 
 Edition) and changes only what is described here. The control port, the prompt-id catalog, the old-Bridge
 replacement and the turn detection are unchanged from 1.8. Logitech accepted the plans for #1 and #2 below
 before they were built.
-**Low — the Bridge executable is ad-hoc signed only.** Partly changed in 1.8.1. Logitech confirmed that
-Developer ID signing is not required for the listing: the Marketplace package signature and its per-file SHA-256
-cover `bin/mxkiro-bridge` at install and at every plugin load. 1.8.1 adds what needs no Apple certificate:
-- The plugin embeds the SHA-256 of the Bridge it was built with (assembly metadata `BridgeSha256`, written by the
+**Low — the Bridge executable is ad-hoc signed only.** Fixed in 1.8.1. Logitech confirmed that Developer ID
+signing is not required for the listing, because the Marketplace package signature and its per-file SHA-256 cover
+`bin/mxkiro-bridge` at install and at every plugin load. 1.8.1 follows their recommendation anyway:
+- The universal Bridge (x86_64 + arm64) is signed with **Developer ID Application: Mehmet Akif Acar (9C98832Q99)**,
+  identifier `dev.kirocan.mxkiro-bridge`, hardened runtime (`flags=0x10000(runtime)`) and a secure timestamp. The
+  only entitlements are `com.apple.security.cs.allow-jit` and `com.apple.security.cs.allow-unsigned-executable-memory`
+  (`scripts/mxkiro-bridge.entitlements`), which bun's JavaScriptCore needs. Both slices passed the control-port
+  matrix with the runtime on (S4, S9).
+- It is **notarized by Apple**: submission `bddb5c27-4626-4133-aca9-52b6a2e27679`, status Accepted, "Ready for
+  distribution", no issues. The ticket lists both slices with cdhashes `accc15a2…` (x86_64) and `99a5dcb6…`
+  (arm64), which match the binary inside the shipped `.lplug4`. A bare Mach-O cannot be stapled, so macOS looks
+  the ticket up online.
+- The plugin embeds the SHA-256 of the signed Bridge (assembly metadata `BridgeSha256`, written by the
   `EmbedBridgeSha256` build target) and `BridgeIntegrity.Check()` hashes the file right before `Process.Start`.
   On a mismatch, a missing fingerprint or a read error the Bridge is not started, and the keys show the existing
   StartFailed state ("Bridge failed / Press to retry") with the reason in Options+, e.g. "the bridge program does
-  not match this plugin build". `scripts/build-release.sh` fails unless the DLL embeds the hash of the Bridge
-  next to it, in the Release output and again in the packed `.lplug4`.
-- Each slice is signed with the identifier `dev.kirocan.mxkiro-bridge` (before: generated `mxkiro-bridge-arm64-<hash>`)
-  and with the hardened runtime, still ad hoc (`flags=0x10002(adhoc,runtime)`). The only entitlements are
-  `com.apple.security.cs.allow-jit` and `com.apple.security.cs.allow-unsigned-executable-memory`
-  (`scripts/mxkiro-bridge.entitlements`), which bun's JavaScriptCore needs. Both slices passed the control-port
-  matrix with the runtime on (S4, S9), so it is kept.
-- Developer ID signing and notarization are prepared but not used for 1.8.1: with `KIROCAN_SIGN_IDENTITY` set,
-  the build re-signs the universal binary with that identity, `--options runtime --timestamp`, and fails if it is
-  still ad hoc; with `KIROCAN_NOTARY_PROFILE` also set it submits a zip of the binary with `xcrun notarytool submit
-  --keychain-profile … --wait` and fails unless the status is Accepted (a bare Mach-O cannot be stapled; Gatekeeper
-  looks the ticket up online). Credentials come only from the keychain (`xcrun notarytool store-credentials`),
-  never from the repo.
+  not match this plugin build". `scripts/build-release.sh` fails unless the DLL embeds the hash of the Bridge next
+  to it, in the Release output and again in the packed `.lplug4`.
+- Signing and notarization are driven by the environment only (`KIROCAN_SIGN_IDENTITY`, `KIROCAN_NOTARY_PROFILE`,
+  a keychain profile made with `xcrun notarytool store-credentials`). No secret is in the repository. Without those
+  variables the build falls back to ad hoc with the hardened runtime.
 **Medium — the iPhone camera action opens an HTTP listener on all interfaces.** Fixed in 1.8.1, with the Mac
 confirmation as the main protection, as agreed with Logitech:
 - Bind: the receiver listens only on the IPv4 address of the active interface (the one on the default route,
