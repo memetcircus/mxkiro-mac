@@ -18,7 +18,7 @@ description: Physical AI coding companion for Kiro IDE — send prompts, screens
 pluginFileName: KiroMxConsolePlugin.dll
 
 # Plugin version.
-version: 1.8.1
+version: 1.9
 
 # Author of the plugin. The author can be a company or an individual developer.
 author: Mehmet Akif Acar
@@ -43,10 +43,12 @@ supportedDevices:
 
 # List of plugin capabilities.
 pluginCapabilities:
-    # Uncomment the following line if this plugin is an application plugin.
-    #- HasApplication
+    # Application plugin bound to Kiro IDE (dev.kiro.desktop), so profiles/DefaultProfile70mac.lp5
+    # seeds the keypad layout when Kiro is in front.
+    - HasApplication
 
     # Uncomment the following line if the plugin sends keyboard shortcuts to the target application.
+    # Kept off: it would make the plugin non-universal and its actions usable only in the Kiro profile.
     #- ActivatesApplication
 
 # Minimum Loupedeck version supported by the plugin.

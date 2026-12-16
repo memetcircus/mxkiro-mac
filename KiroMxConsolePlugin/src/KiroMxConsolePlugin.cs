@@ -19,7 +19,7 @@ namespace Loupedeck.KiroMxConsolePlugin
         private readonly Queue<String> _bridgeOutputTail = new Queue<String>();
 
         public override Boolean UsesApplicationApiOnly => true;
-        public override Boolean HasNoApplication => true;
+        public override Boolean HasNoApplication => false;
 
         /// <summary>
         /// Current session health level (normal, thinking, worried, critical).

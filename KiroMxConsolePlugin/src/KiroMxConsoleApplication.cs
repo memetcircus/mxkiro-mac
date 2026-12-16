@@ -1,22 +1,32 @@
 namespace Loupedeck.KiroMxConsolePlugin
 {
     using System;
+    using System.IO;
 
-    // This class can be used to connect the Loupedeck plugin to an application.
-
+    // Binds the plugin to Kiro IDE. Logi Plugin Service creates the "Kirocan for Mac"
+    // application entry from it and seeds its keypad profile from
+    // package/profiles/DefaultProfile70mac.lp5.
     public class KiroMxConsoleApplication : ClientApplication
     {
         public KiroMxConsoleApplication()
         {
         }
 
-        // This method can be used to link the plugin to a Windows application.
+        // Windows is not supported.
         protected override String GetProcessName() => "";
 
-        // This method can be used to link the plugin to a macOS application.
-        protected override String GetBundleName() => "";
+        // Kiro IDE's macOS bundle identifier.
+        protected override String GetBundleName() => "dev.kiro.desktop";
 
-        // This method can be used to check whether the application is installed or not.
-        public override ClientApplicationStatus GetApplicationStatus() => ClientApplicationStatus.Unknown;
+        // Installed when Kiro.app is in /Applications or ~/Applications; otherwise unknown,
+        // as before 1.9.
+        public override ClientApplicationStatus GetApplicationStatus()
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return Directory.Exists("/Applications/Kiro.app") ||
+                Directory.Exists(Path.Combine(home, "Applications", "Kiro.app"))
+                ? ClientApplicationStatus.Installed
+                : ClientApplicationStatus.Unknown;
+        }
     }
 }

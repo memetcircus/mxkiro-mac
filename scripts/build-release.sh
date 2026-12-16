@@ -8,6 +8,10 @@
 #   KIROCAN_NOTARY_PROFILE keychain profile created beforehand with
 #                          `xcrun notarytool store-credentials <profile>`
 # Neither set: the bridge is signed ad hoc with the hardened runtime, as before.
+#
+# The package must carry profiles/DefaultProfile70mac.lp5 (the bundled keypad layout):
+# it must parse, name only the plugin's own application, reference only actions that
+# exist in the built DLL on their ghost tiles, and hold no ActionIcons overrides.
 
 set -e
 
@@ -296,6 +300,12 @@ if [ "$copied_faces" != "$expected_faces" ]; then
   exit 1
 fi
 echo "   ✅ Sprites and key faces copied to Release output"
+if [ ! -f "$PLUGIN_DIR/bin/Release/profiles/DefaultProfile70mac.lp5" ]; then
+  echo "❌ Release output lacks profiles/DefaultProfile70mac.lp5"
+  echo "   Regenerate: dotnet run --project scripts/default-profile -- make assets/DefaultProfile70mac.lp5 KiroMxConsolePlugin/src/package/profiles/DefaultProfile70mac.lp5"
+  exit 1
+fi
+echo "   ✅ Default keypad profile copied to Release output"
 
 # ─── Step 4: Pack .lplug4 ───
 echo "📦 Packing .lplug4..."
@@ -328,6 +338,12 @@ echo "   Sprite tiles in package:"
 unzip -l "$OUTPUT" | awk '{print $4}' | grep '^sprites/tiles/.*\.png$' | cut -d/ -f3 | sort | uniq -c | sed 's/^/     /'
 echo "   Christmas key faces in package:"
 unzip -l "$OUTPUT" | awk '$4 ~ /^sprites\/keys\/christmas\/.*\.png$/ {print "     " $1 " bytes  " $4}'
+echo "   Default keypad profile in package:"
+if ! dotnet run --project "$SCRIPT_DIR/default-profile" -- check "$OUTPUT" \
+  "$PLUGIN_DIR/bin/Release/bin/KiroMxConsolePlugin.dll" "$PLUGIN_DIR/src/Actions"; then
+  echo "❌ The bundled default profile failed its checks"
+  exit 1
+fi
 
 echo ""
 echo "╔══════════════════════════════════════╗"
